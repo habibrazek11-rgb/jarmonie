@@ -49,12 +49,6 @@ declare global {
         startOver(): Promise<LocalResult>;
         lastAutoBackup(): Promise<string | null>;
       };
-      /** Nouvelle version de l'application, publiée pour tous les postes. */
-      update: {
-        check(): Promise<{ ok: true; release: { version: string; notes: string; size: number } | null } | { ok: false; error: string }>;
-        install(): Promise<LocalResult>;
-        onProgress(cb: (percent: number) => void): () => void;
-      };
       printer: {
         list(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>;
         printTicket(sale: Sale, shop: ShopSettings, reprint: boolean): Promise<{ ok: boolean; error?: string }>;

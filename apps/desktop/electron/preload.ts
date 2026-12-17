@@ -30,15 +30,6 @@ contextBridge.exposeInMainWorld('jarmonie', {
     startOver: () => ipcRenderer.invoke('local:startOver'),
     lastAutoBackup: () => ipcRenderer.invoke('local:lastAutoBackup'),
   },
-  update: {
-    check: () => ipcRenderer.invoke('update:check'),
-    install: () => ipcRenderer.invoke('update:install'),
-    onProgress: (cb: (percent: number) => void) => {
-      const listener = (_e: unknown, p: number) => cb(p);
-      ipcRenderer.on('update:progress', listener);
-      return () => { ipcRenderer.removeListener('update:progress', listener); };
-    },
-  },
   printer: {
     list: () => ipcRenderer.invoke('printers:list'),
     printTicket: (sale: unknown, shop: unknown, reprint: boolean) => ipcRenderer.invoke('print:ticket', sale, shop, reprint),

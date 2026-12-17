@@ -79,13 +79,6 @@ Vérification : `GET https://<api>/health` renvoie `{"ok":true}`. Choisissez une
 
 **Reprendre les données d'un poste autonome** : menu de session → *Sauvegarde* sur le poste, puis `npm run db:import -- fichier.jmsauv` (aperçu) et `npm run db:import -- fichier.jmsauv --remplacer`. Toutes les données en ligne sont remplacées, après copie dans `backups/`.
 
-**Mettre à jour l'application sur tous les postes** (Utilisateurs → *Mise à jour*) :
-1. augmenter `version` dans `apps/desktop/package.json` ;
-2. `npm run dist:online` ;
-3. `npm run publish:update -- --notes "Première nouveauté|Deuxième nouveauté"`.
-
-Le fichier est envoyé sur UploadThing et signé avec `apps/api/update-key.local.txt` (clé privée, jamais versionnée, à garder en lieu sûr : sans elle, les postes installés refusent toute mise à jour). Chaque poste contrôle la signature, la taille et l'empreinte avant d'installer. Si l'API a changé, pousser d'abord sur GitHub et attendre la fin du déploiement Render.
-
 ## 4. Générer l'installateur Windows
 
 Deux versions :

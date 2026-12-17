@@ -66,7 +66,6 @@ describe('Plusieurs postes sur le même serveur', () => {
       await pc.backupTo(file);
     } finally { await pc.stop(); }
 
-    await ctx.pool.query(`INSERT INTO settings (key, value) VALUES ('app_release', '{"version":"9.0.0","fileKey":"secret"}')`);
     const r = await importBackup(ctx.pool, readBackup(readFileSync(file)), ctx.photos);
     expect(r).toEqual({ photos: 1, photosSkipped: 0 });
     // Les comptes du poste remplacent les anciens ; les sessions ouvertes sont fermées.
@@ -77,9 +76,6 @@ describe('Plusieurs postes sur le même serveur', () => {
     expect(products).toHaveLength(1);
     expect(products[0]).toMatchObject({ sku: 'A1', stock: 8, imageUrl: expect.stringMatching(/^data:image\/png/) });
     expect((await req('GET', '/sales', undefined, token)).json().sales).toHaveLength(1);
-    // La version publiée de l'application survit à l'import ; elle n'est visible qu'une fois connecté.
-    expect((await req('GET', '/app/latest', undefined, token)).json()).toEqual({ release: { version: '9.0.0' } });
-    expect((await ctx.app.inject({ url: '/app/latest' })).statusCode).toBe(401);
     expect((await req('POST', '/categories', { name: 'Nouvelle', color: 'ink' }, token)).statusCode).toBe(200);
   });
 });

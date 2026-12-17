@@ -2,7 +2,7 @@
 //   --local : version autonome (livrée au client) : base PostgreSQL embarquée, API et catalogue dans l'application.
 //   sinon   : version reliée à une API ; JARMONIE_API_URL (facultatif) préremplit l'adresse du serveur.
 import { build } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -30,6 +30,4 @@ if (local) {
   }
   cpSync('build/catalogue', 'dist-electron/catalogue', { recursive: true });
 }
-// Adresse intégrée, reprise dans release/windows/Setup.json (contrôlée avant publication).
-writeFileSync('dist-electron/api-url.txt', apiUrl);
 console.log(`✔ Electron compilé — ${local ? 'version autonome, sans Internet' : `version reliée à une API${apiUrl ? ` (${apiUrl})` : ''}`}`);

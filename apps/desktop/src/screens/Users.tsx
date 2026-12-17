@@ -5,7 +5,6 @@ import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { RefreshButton } from '../components/RefreshButton';
-import { UpdateButton } from '../components/UpdateButton';
 import { call, errorMessage } from '../lib/api';
 
 type Filter = 'tous' | 'admin' | 'caissier' | 'inactifs';
@@ -50,6 +49,12 @@ export function UsersScreen() {
   useEffect(() => { void load(); }, [load]);
   useSync(load);
 
+  /** Comptes, sessions, produits, catégories, stocks et caisse : ce que tous les postes ont enregistré. */
+  const refreshAll = async () => {
+    const [accounts, catalog] = await Promise.all([load(), s.reloadCatalog(), s.reloadCash()]);
+    return accounts && catalog;
+  };
+
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
     return (users ?? []).filter((u) => {
@@ -91,7 +96,7 @@ export function UsersScreen() {
           <div className="sub">Comptes, rôles, mots de passe et sessions de connexion</div>
         </div>
         <div className="actions">
-          {!s.config.local && <UpdateButton onRefresh={load} />}
+          <RefreshButton onRefresh={refreshAll} done="Données à jour." />
           <button className="btn btn-primary" onClick={() => setModal({ kind: 'form', user: null })}><Icon name="plus" size={18} />Nouvel utilisateur</button>
         </div>
       </div>
@@ -157,7 +162,6 @@ export function UsersScreen() {
 
         <section className="card card-pad" style={{ marginTop: 18 }}>
           <div className="section-title"><Icon name="shield" /><h2>Sessions ouvertes</h2>
-            <span style={{ flex: 1 }} /><RefreshButton className="btn btn-sm btn-ghost" onRefresh={load} done="Comptes et sessions à jour." />
           </div>
           {sessions?.length === 0 && <div className="empty" style={{ padding: 16 }}>Aucune session ouverte.</div>}
           {sessions?.map((x) => (

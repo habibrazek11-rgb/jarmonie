@@ -1,5 +1,5 @@
 // Renomme l'installateur NSIS en livrable attendu : release/windows/Setup.exe (et retire les fichiers intermédiaires).
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const { version } = JSON.parse(readFileSync(new URL('../apps/desktop/package.json', import.meta.url)));
@@ -21,6 +21,4 @@ if (size < 20 * 1024 * 1024) {
   process.exit(1);
 }
 const sha = createHash('sha256').update(readFileSync(dst)).digest('hex');
-const apiUrl = readFileSync(new URL('../apps/desktop/dist-electron/api-url.txt', import.meta.url), 'utf8');
-writeFileSync(new URL('Setup.json', dir), JSON.stringify({ version, sha256: sha, apiUrl }, null, 2));
 console.log(`✔ release/windows/Setup.exe — ${(size / 1024 / 1024).toFixed(1)} Mo — SHA-256 ${sha}`);
