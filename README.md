@@ -1,0 +1,246 @@
+# Jar'Monie Caisse
+
+Caisse électronique Windows pour Jar'Monie, en français : vente au clavier, à la souris, au tactile ou au lecteur de codes-barres ; encaissement espèces ou carte (terminal externe) ; ticket thermique 80 mm ; stocks et historique.
+
+```
+Poste Windows (Electron)  ──HTTPS──▶  API Jar'Monie (Node.js / Fastify)  ──TLS──▶  PostgreSQL Neon
+  aucun identifiant de base            DATABASE_URL, JWT_SECRET                     ventes, stocks, catalogue
+```
+
+| Dossier | Contenu |
+|---|---|
+| `apps/desktop` | Application Electron + React + TypeScript, configuration de l'installateur NSIS |
+| `apps/api` | API TypeScript (Fastify, pg, zod), migrations SQL, scripts d'administration, tests d'intégration |
+| `packages/shared` | Calculs monétaires en millimes, permissions, types partagés |
+| `assets/brand` | Logotype extrait du fichier source, pictogramme bocal, icônes |
+| `docs/captures` | Captures générées par le test de bout en bout (1366 × 768 et 1920 × 1080) |
+| `release/windows/Setup.exe` | Installateur Windows x64 |
+
+## 1. Lancement local
+
+Prérequis : Node.js 22.12 ou plus récent (testé avec Node 24 et npm 12), Windows 10/11 x64 pour l'application.
+
+```bash
+npm install
+# npm 12 bloque les scripts d'installation non approuvés : esbuild est approuvé dans package.json.
+# Si Electron n'a pas téléchargé son binaire :
+npx --workspace @jarmonie/desktop install-electron
+
+cp apps/api/.env.example apps/api/.env       # puis renseigner DATABASE_URL et JWT_SECRET
+npm run db:migrate                            # crée ou met à jour le schéma
+npm run db:seed                               # catalogue Jar'Monie (56 produits, sans écraser l'existant)
+npm run user:create -w @jarmonie/api -- --username admin --name "Administrateur" --role admin
+
+npm run dev:api                               # API sur http://localhost:8080
+npm run dev:desktop                           # application en mode développement (serveur : http://localhost:8080)
+```
+
+Au premier lancement d'une version installée, l'application demande l'adresse HTTPS de l'API. Elle est ensuite conservée sur le poste. L'écran de connexion n'affiche pas l'adresse ; « Changer de serveur » n'y apparaît que si le serveur est injoignable.
+
+## 2. Configuration Neon
+
+1. Dans la console Neon, récupérez deux chaînes de connexion :
+   - **pooled** (hôte en `-pooler`) → `DATABASE_URL` de l'API en production ;
+   - **directe** (sans `-pooler`) → `TEST_DATABASE_URL` et `DATABASE_SCHEMA` (les options de démarrage ne passent pas par le pooler).
+2. **Avant toute migration sur une base existante**, créez une branche Neon de développement (copie instantanée), puis :
+   ```bash
+   DATABASE_URL="<url de la branche>" npm run db:migrate
+   TEST_DATABASE_URL="<url directe de la branche>" npm run test -w @jarmonie/api
+   ```
+   Appliquez ensuite sur la branche principale. Les migrations sont transactionnelles, protégées par un verrou consultatif et tracées dans `schema_migrations`.
+3. `JWT_SECRET` : au moins 32 caractères aléatoires (`node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`).
+
+Montants : stockés en **millimes entiers** (`bigint`, 1 TND = 1000 millimes) et affichés avec trois décimales (`12,500 TND`). Aucun calcul monétaire n'utilise de nombre flottant.
+
+## 3. Déploiement de l'API
+
+L'API est un service Node.js sans état, à exposer **uniquement en HTTPS** (l'application refuse une adresse `http://` hors `localhost`).
+
+**Docker** (Render, Railway, Fly.io, Scaleway, VPS…) :
+```bash
+docker build -f apps/api/Dockerfile -t jarmonie-api .
+docker run -p 8080:8080 -e DATABASE_URL=... -e JWT_SECRET=... -e UPLOADTHING_TOKEN=... jarmonie-api
+```
+Le conteneur applique les migrations en attente puis démarre. Placez-le derrière le TLS de la plateforme (`trustProxy` est activé).
+
+**Sans Docker** :
+```bash
+npm ci && npm run build:api
+cd apps/api && node dist/scripts/migrate.mjs && node dist/src/server.mjs
+```
+
+**Photos produits (UploadThing)** : définissez `UPLOADTHING_TOKEN` dans l'environnement de l'API (tableau de bord UploadThing → *API Keys* → *SDK v7+*). Le jeton reste sur le serveur : l'application Windows envoie l'image à l'API, qui vérifie les droits (`catalog.write`), le format réel (JPEG, PNG, WebP d'après la signature du fichier) et la taille (5 Mo), puis la transmet à UploadThing avec le SDK `uploadthing` v7 (`UTApi`). Sans jeton, l'API démarre et signale « Photos non configurées ». Nettoyage : automatique chaque heure (photos remplacées ou retirées, envois abandonnés depuis 24 h ; fichiers orphelins une fois par jour), ou manuel avec `npm run photos:cleanup -w @jarmonie/api`.
+
+Vérification : `GET https://<api>/health` renvoie `{"ok":true}`. Choisissez une région proche de la base Neon (us-east-2 pour la base actuelle) afin de limiter la latence des encaissements.
+
+## 4. Générer l'installateur Windows
+
+`Setup.exe` est une **version autonome** : base PostgreSQL embarquée (PGlite), API et photos sont dans l'application. Le poste du client n'a besoin ni d'Internet, ni de serveur, ni de Node.js.
+
+```bash
+npm run catalog:export   # copie le catalogue en ligne (produits, prix, stocks, photos, boutique) ; lecture seule
+npm run dist:win         # release/windows/Setup.exe
+npm run test:local       # parcours complet de la version autonome, Internet coupé
+```
+
+- **Premier démarrage** : le propriétaire crée son compte administrateur, ou reprend une sauvegarde. Aucun compte ni mot de passe n'est livré.
+- **Catalogue** : chargé une seule fois, dans une base vide. Réinstaller ou mettre à jour ne modifie jamais les données du client.
+- **Données** : `%APPDATA%\Jar'Monie Caisse\donnees` (`base`, `photos`, `sauvegardes`), conservées à la désinstallation.
+- **Sauvegardes** : automatiques à chaque clôture de caisse et à la fermeture (30 conservées, sans les photos, sur le même PC). **Menu des initiales → Sauvegarde** enregistre une copie complète sur clé USB et permet de restaurer. Le fichier contient toutes les données de la boutique : à garder en lieu sûr.
+- **Un seul poste** : chaque PC a sa propre base. Pour plusieurs caisses partagées, utilisez la version reliée à l'API (`npm run build:desktop`, sections 2 et 3).
+- **Coupure de courant** : chaque vente validée est écrite physiquement sur le disque avant d'être confirmée.
+
+Étapes : génération des icônes (`scripts/make-icons.mjs`), build Vite + esbuild, empaquetage electron-builder (`apps/desktop/scripts/build-installer.cjs`), puis renommage en `Setup.exe` (`scripts/finalize-installer.mjs`, qui affiche l'empreinte SHA-256).
+
+Particularités de construction :
+- **Smart App Control** : sur un poste où il est actif, Windows bloque l'exécution de l'installateur intermédiaire qu'electron-builder lance pour extraire le désinstalleur (`spawn UNKNOWN`). Le script de build active l'extracteur statique d'electron-builder (`UninstallerReader`) : aucun exécutable n'est lancé pendant le build. `JARMONIE_STATIC_UNINSTALLER=0` rétablit le comportement d'origine.
+- **Nom `Setup.exe`** : NSIS émet l'avertissement 9000 sur les noms contenant « setup ». Le build se fait sous un nom neutre, puis le fichier est renommé.
+- **Signature de code** : l'installateur n'est pas signé. Pour une diffusion sans alerte SmartScreen ni blocage par Smart App Control sur les postes de caisse, signez-le avec un certificat Authenticode (`CSC_LINK` / `CSC_KEY_PASSWORD`, ou `win.azureSignOptions` d'electron-builder).
+- **CI** : `.github/workflows/windows-installer.yml` reproduit le build sur `windows-latest` et publie `Setup.exe` comme artefact (secret `TEST_DATABASE_URL` et variable `JARMONIE_API_URL` facultatifs).
+
+## 5. Utilisation
+
+| Raccourci | Action |
+|---|---|
+| Lecteur de codes-barres | Ajout direct au panier (rafale de caractères terminée par Entrée, Tab ou un court silence, détectée même hors du champ de recherche) |
+| `F4` | Saisir un code-barres au clavier (étiquette illisible) |
+| `F3` / `Ctrl+F` | Rechercher (nom, référence, code-barres) — `Entrée` ajoute le résultat exact ou unique |
+| `F9` | Remise (pourcentage ou montant) |
+| `F12` / `Ctrl+Entrée` | Encaisser |
+| `F1` / `F2` | Espèces / Carte dans la fenêtre d'encaissement |
+| `F8` / `Ctrl+P` | Imprimer le ticket — `N` : nouvelle vente |
+| `Ctrl+Suppr` | Vider le panier |
+| `Page préc.` / `Page suiv.` | Page précédente / suivante de la grille de vente |
+| `Alt+1…9` | Vente, Caisse, Historique, Revenus, Produits, Catégories, Stocks, Personnel, Utilisateurs (selon les droits) |
+
+**Grilles paginées** : l'écran de vente et l'écran **Produits** affichent 4 produits par ligne, avec une pagination en bas de grille. En vente, le nombre de lignes s'adapte à la hauteur de l'écran (2 lignes en 1366 × 768, 3 en 1920 × 1080) pour ne jamais faire défiler ; **Produits** affiche 12 cartes par page et **Stocks** 10 lignes par page. La recherche et les filtres reviennent à la page 1.
+
+**Vente en cours** : le panier (articles, quantités, remise) est conservé quand on passe à un autre écran ; une pastille dorée sur l'onglet **Vente** indique le nombre d'articles en attente. Il n'est vidé qu'après l'encaissement (« Nouvelle vente »), par « Vider le panier » ou à la déconnexion.
+
+**Réglages** : l'ancien écran Paramètres est supprimé. Le menu de session (initiales en bas de la barre) ouvre **Mon profil** et **Boutique et ticket** (administrateur : informations du ticket, plafond de remise caissier). Les raccourcis ci-dessus fonctionnent toujours mais ne sont plus affichés à l'écran.
+
+**Rôles** (contrôlés par l'API, l'interface ne fait que les refléter) :
+- *Caissier* (utilisateur) : vente, remise plafonnée (10 % par défaut, réglable), ouverture / clôture de la caisse et mouvements d'espèces, consultation des stocks et de l'historique, réimpression.
+- *Administrateur* : en plus, catalogue, prix et **catégories**, mouvements de stock, **revenus**, **historique des caisses et rapports Z**, **sessions ouvertes**, informations du ticket, utilisateurs, remise non plafonnée.
+- *Autorisations* : dans **Utilisateurs**, l'administrateur coche ce que chaque caissier peut faire. Sans réglage, le caissier garde les droits ci-dessus. Comptes, sessions et sauvegardes restent réservés aux administrateurs. Changer les autorisations ferme les sessions du compte.
+
+**Sessions de connexion** : chaque connexion ouvre une session côté serveur (table `auth_sessions`, 12 h, nom du poste). « Se déconnecter » (menu des initiales en bas de la barre) ferme réellement la session : le jeton devient inutilisable. L'administrateur voit les sessions ouvertes dans **Utilisateurs → Sessions ouvertes** et peut en fermer une à distance. Changer le mot de passe, le rôle ou désactiver un compte ferme ses sessions.
+
+**Gestion de caisse** (écran **Caisse**) :
+1. *Ouverture* : saisie du fond de caisse. Tant que la caisse est fermée, l'API refuse tout encaissement (`CASH_CLOSED`) et l'écran de vente propose de l'ouvrir. Un seul tiroir peut être ouvert à la fois.
+2. *En cours* : espèces attendues calculées par le serveur (fond + ventes espèces + entrées − sorties), ventes espèces / carte, meilleures ventes, **entrées** et **sorties d'espèces** avec motif (une sortie ne peut dépasser les espèces présentes). Rapport X imprimable.
+3. *Clôture* : comptage par coupures du dinar (billets 50 → 5 DT, pièces 5 DT → 10 millimes) ou montant total ; l'écart compté − attendu s'affiche en direct. Le serveur fige les espèces attendues, puis le **rapport Z** est affiché et imprimable sur le ticket 80 mm. L'historique des sessions et de leurs écarts est réservé à l'administrateur.
+
+**Revenus** (administrateur) : chiffre d'affaires et évolution par rapport à la période précédente, nombre de ventes, panier moyen, remises, entrées / sorties d'espèces, chiffre d'affaires par jour et par heure, répartition espèces / carte, par catégorie, meilleures ventes et par caissier. Périodes : aujourd'hui, 7 jours, 30 jours, mois en cours, 12 mois ou dates libres (366 jours au plus).
+
+**Utilisateurs** (administrateur) : liste des comptes avec rôle, statut (connecté / hors ligne / désactivé), dernière activité et nombre de ventes ; création, modification (nom, identifiant, rôle, mot de passe), désactivation / réactivation et suppression. L'API garantit qu'il reste toujours au moins un administrateur actif et refuse de supprimer son propre compte. Un compte qui a déjà des ventes, mouvements de stock ou de caisse ne peut pas être supprimé (traçabilité) : il se désactive. Changer le mot de passe ou le rôle, ou désactiver un compte, ferme ses sessions.
+
+**Catégories** (administrateur) : création, renommage, teinte prise dans la charte (olive, doré, sauge, sable, anthracite), ordre d'affichage des filtres de vente, masquage à la vente, suppression d'une catégorie vide. La teinte colore la puce de filtre et le liseré des cartes produit.
+
+**Catalogue initial** : les 56 références et codes-barres Code 128 (84001001 à 84001056) de « JarMonie_codes_barres_56_produits » sont importés **sans prix ni stock**. `npm run db:seed` ajoute les manquants sans rien écraser, puis vérifie que les 56 codes-barres du PDF sont bien en base. Ils restent invendables (« Prix à définir », « Rupture ») jusqu'à la saisie d'un prix et d'un stock. **Saisie rapide** : un administrateur qui touche un de ces produits dans l'écran de vente ouvre une fenêtre « prix de vente + quantité reçue » ; à l'enregistrement, le prix est mis à jour, la quantité est tracée comme réapprovisionnement dans **Stocks**, et le produit est ajouté au panier. Un caissier voit seulement le message « prix à définir par un administrateur ». Les prix et stocks se gèrent aussi dans **Produits** et **Stocks → Mouvement**.
+
+**Ticket de réduction** : quand le client présente son ticket, le bouton « Ticket de réduction −10 % » de la fenêtre d'encaissement applique la remise. Elle remplace une remise déjà saisie (pas de cumul) et figure sur le ticket imprimé. Taux réglable dans **Boutique et ticket** (0 : bouton masqué), contrôlé par le serveur et indépendant du plafond caissier.
+
+**Stocks en direct** : les quantités et les mouvements se mettent à jour seuls après chaque vente, y compris faite sur un autre poste (au plus 10 s). L'écran **Catégories** a une recherche et des filtres (stock bas, rupture, non suivi, masquées).
+
+**Stock des catégories et des produits** : dès que des articles entrent en stock (création du produit, réapprovisionnement), ce qu'ils utilisent est retiré du stock de leurs catégories ; un inventaire à la baisse, une quantité par article diminuée ou la suppression du produit le rendent. La vente ne retire alors que l'article, jamais la catégorie une seconde fois. La fiche affiche le stock de chaque catégorie après enregistrement et refuse une quantité impossible. Réglage par produit, « À l'entrée en stock » ou « À chaque vente » ; un produit dont le stock n'est pas suivi (préparé à la demande) est toujours retiré à la vente.
+
+**Alertes de stock** (produits et catégories ; une catégorie est aussi en rupture quand il ne reste plus de quoi vendre un seul article ; seuil proposé à 20 % du premier stock) : la cloche de la barre de navigation compte les produits en vente (avec un prix) en stock bas ou en rupture ; la liste ouvre le produit dans **Stocks**. Un message s'affiche au moment où un produit atteint son seuil ou tombe à 0. Le seuil se règle dans la fiche du produit (5 par défaut).
+
+**Stock des catégories** : une catégorie peut avoir une unité (g, kg, ml, L, pièce ou un nom libre) et son propre stock, avec un seuil d'alerte. Un produit peut appartenir à **plusieurs catégories** ; pour chacune, sa fiche indique la quantité **consommée par article vendu**, proposée d'après la contenance (« 250 g » → 250 g). L'unité et le stock d'une catégorie qui n'en a pas encore peuvent être saisis directement dans la fiche produit. Chaque vente retire cette quantité du stock de chaque catégorie, et une pièce du stock du produit. La vente est refusée si une catégorie n'a plus assez. Pour un article préparé à la demande, décochez « Suivre le stock du produit » : seules les catégories limitent la vente. Réapprovisionnement : bouton **Stock** d'une catégorie, ou **Stocks → Catégories**. La première catégorie choisie est la principale (teinte, statistiques de revenus).
+
+**Personnel** (autorisation « Gérer le personnel ») : fiches des employés (choisis dans la liste des comptes, ou écrits librement pour une personne sans compte), pointage arrivée / départ, pointages ajoutés ou corrigés à la main, congés et absences, heures du mois et salaire estimé (avant cotisations, impôts, primes et heures supplémentaires). Sans cette autorisation, l'écran s'appelle **Pointage** : chaque employé pointe avec son code personnel (5 erreurs : bloqué 5 minutes). Une arrivée sans départ depuis plus de 16 h est signalée et compte 0 h jusqu'à sa correction.
+
+**Encaissement carte** : le montant se saisit sur le terminal externe ; la caissière confirme dans l'application après acceptation (n° d'autorisation facultatif).
+
+**Profil et suppression d'un produit** (administrateur, **Produits**) : un clic sur une carte ouvre son profil (photo, stock, prix, ventes, derniers mouvements). « Supprimer » efface définitivement un produit jamais vendu, avec sa photo et son historique de stock ; un produit déjà vendu ne peut être que retiré de la vente, car les tickets et les revenus y font référence.
+
+**Mon profil** (menu des initiales) : activité du compte et changement de son propre mot de passe (l'actuel est exigé ; les autres postes sont déconnectés). Le nom affiché, imprimé sur les tickets, n'est modifiable que par un administrateur.
+
+**Photos produits** (administrateur, **Produits → Créer / Modifier → Photo du produit**) : choix du fichier, aperçu, progression de l'envoi, remplacement ou retrait, message en cas d'échec avec « Réessayer ». La photo n'est associée qu'à l'enregistrement de la fiche : en cas de remplacement, l'ancienne reste affichée et stockée jusqu'à ce que la nouvelle soit enregistrée en base, puis elle est supprimée d'UploadThing. Les photos s'affichent dans **Produits** et dans la grille de **Vente** ; sans photo, le bocal Jar'Monie est affiché. Les **Catégories** ont le même champ photo (**Créer / Modifier → Photo de la catégorie**) : elle s'affiche sur la carte de la catégorie (4 par ligne, 8 par page) et dans les filtres de **Vente**. Dans **Stocks**, chaque produit a sa vignette ; un clic ouvre son profil (photo, stock, seuil, prix, valeur, historique) et « Voir en entier » montre la photo non rognée.
+
+### Lecteur de codes-barres SYBLE
+
+L'application prend en charge les lecteurs en **émulation clavier** (*keyboard wedge*, USB HID clavier ou récepteur sans fil 2,4 GHz) : le lecteur « tape » le code puis envoie un suffixe. Aucun pilote ni réglage n'est nécessaire dans l'application.
+
+**En caisse** : l'indicateur « Scan prêt » (à droite du champ de recherche) signale que le lecteur peut scanner à tout moment, même si le focus est sur un bouton ou une carte produit. Quand un champ de quantité ou une fenêtre est actif, il passe à « Scan en pause » : cliquez dessus, appuyez sur `Entrée` dans la quantité ou fermez la fenêtre pour reprendre. Pendant l'encaissement, la remise ou la saisie rapide, les scans sont ignorés pour ne pas perturber le paiement.
+- Correspondance **exacte** sur le code-barres (chaque contenance a son propre code) : le produit est ajouté ; un nouveau scan ajoute 1, dans la limite du stock (mêmes règles qu'un clic).
+- Code absent du catalogue chargé : vérification auprès du serveur (article créé sur un autre poste), sinon **« Code-barres inconnu : … »**, panier inchangé.
+- Produit indisponible : la raison est affichée (prix à définir, rupture, stock insuffisant, retiré de la vente). Un administrateur ouvre directement la saisie rapide prix/stock.
+- Saisie manuelle : tapez les chiffres dans le champ de recherche puis `Entrée`, ou **Saisir un code** (`F4`).
+- Les codes sont stockés en **texte** : les zéros initiaux sont conservés (`0012345678905` ≠ `12345678905`). Un même code ne peut pas être attribué à deux articles (contrôle en base, message nommant l'article qui l'utilise déjà).
+
+**Dans la fiche produit** : cliquez l'icône de scan du champ « Code-barres » (ou placez-y le curseur), puis scannez. L'`Entrée` envoyée par le lecteur valide le code dans le champ (« ✓ Code lu ») **sans enregistrer la fiche**. Un code déjà utilisé est signalé immédiatement.
+
+**Test Bloc-notes (à faire sur le poste SWIPE avant la première vente)** :
+1. Branchez le lecteur SYBLE (ou son récepteur USB), attendez que Windows l'installe (« Périphérique d'entrée USB »).
+2. Ouvrez le **Bloc-notes**, cliquez dans la page, scannez l'étiquette d'un produit (par exemple Harissa L'Originelle 100 g : `84001021`).
+3. Résultat attendu : `84001021` s'affiche **et le curseur passe à la ligne suivante** (suffixe Entrée). Scannez 3 fois : 3 lignes identiques.
+4. Scannez un code commençant par 0 (EAN-13 d'un produit du commerce) : les zéros doivent apparaître.
+
+**Si le résultat n'est pas correct** :
+| Symptôme dans le Bloc-notes | Cause | Réglage |
+|---|---|---|
+| `_'àà&àé&` au lieu de `84001021` | Lecteur réglé en clavier US (QWERTY), Windows en AZERTY | Scannez le code de configuration « Keyboard language : French / AZERTY » du manuel SYBLE, ou réglez Windows du poste en français (France) AZERTY. L'application corrige ce cas automatiquement en caisse et affiche un avertissement, mais le réglage du lecteur reste recommandé. |
+| Chiffres corrects mais pas de retour à la ligne | Aucun suffixe | Activez le suffixe « CR » / « Enter » (code de configuration du manuel). L'application accepte aussi Tab ou l'absence de suffixe, mais Entrée est le plus fiable. |
+| Saut de champ au lieu de retour à la ligne | Suffixe Tab | Accepté par l'application ; préférez Entrée. |
+| Caractères manquants ou doublés | Vitesse d'émission trop élevée pour le poste | Réduisez la vitesse « keyboard delay / inter-character delay » du lecteur. |
+| Rien ne s'affiche | Lecteur en mode série virtuel (USB-COM / VCP), Bluetooth SPP, ou non appairé | Scannez le code « USB HID Keyboard » du manuel ; pour un modèle sans fil, appairez la base. **Si le lecteur ne peut pas fonctionner en émulation clavier, relevez le modèle exact (étiquette sous le lecteur) et son interface avant d'envisager une intégration spécifique.** |
+| Préfixe ou lettres en trop (`]C1`, AIM ID) | Préfixe d'identification activé | Désactivez « Code ID / AIM ID prefix ». |
+
+Les scans des tests automatisés sont **simulés au clavier** (rafales de touches avec suffixe Entrée, Tab ou sans suffixe, et disposition inversée). Le lecteur SYBLE physique reste à valider sur site avec le test ci-dessus.
+
+## 6. Fiabilité des encaissements
+
+- **Transaction unique** : vente, lignes, paiement et mouvements de stock sont écrits dans une même transaction PostgreSQL. Les totaux sont **recalculés par le serveur** ; si les prix ont changé depuis l'ajout au panier, la vente est refusée (`TOTAL_MISMATCH`).
+- **Ventes concurrentes** : les produits sont verrouillés (`SELECT … FOR UPDATE`, ordre stable) et une contrainte `CHECK` interdit tout stock négatif.
+- **Idempotence** : chaque encaissement porte une clé UUID. Avant l'envoi, la demande est conservée sur le poste. Si la réponse se perd, l'application affiche « Confirmation en attente », interroge `GET /sales/by-key/:clé` toutes les 4 s (y compris après un redémarrage) et n'affiche le ticket qu'une fois la vente confirmée par l'API. Un nouvel envoi avec la même clé ne crée jamais de doublon, et une clé réutilisée pour un autre panier est refusée.
+- **Sécurité Electron** : `contextIsolation`, `sandbox`, `nodeIntegration: false`, CSP stricte, navigation et nouvelles fenêtres bloquées. Le preload n'expose que la configuration, les requêtes API, la connexion et l'impression. Le jeton de session reste dans le processus principal. L'application ne contient aucun identifiant de base de données.
+
+## 7. Tests
+
+```bash
+npm run typecheck        # shared, API, renderer, processus principal Electron
+npm test                 # unitaires (montants) + intégration API sur PostgreSQL réel (TEST_DATABASE_URL)
+npm run test:e2e         # application compilée pilotée par Playwright : ouverture de caisse → scan → panier →
+                         # encaissement → stock → ticket → historique, perte de réponse réseau et reprise,
+                         # déconnexion serveur, catégories, sortie d'espèces, clôture et rapport Z, revenus,
+                         # pagination 4 par ligne, panier conservé entre les écrans, saisie rapide prix/stock, utilisateurs,
+                         # lecteur simulé (zéros initiaux, inconnu, Tab, sans suffixe, AZERTY), saisie manuelle, photos
+npm run check:contrast   # contrastes WCAG des couleurs du thème
+```
+Les tests d'intégration et de bout en bout créent un schéma `jm_test_*` ou `jm_e2e_*` temporaire, puis le suppriment.
+
+## 8. Charte graphique
+
+Variables centralisées dans `apps/desktop/src/styles.css`, contrastes vérifiés par `scripts/check-contrast.mjs` :
+
+| Rôle | Couleur | Note |
+|---|---|---|
+| Vert olive (boutons, navigation active, sélection) | `#4F5B21` | calé sur le vert du logotype (≈ `#4C5C18`) ; blanc dessus 7,4:1 |
+| Vert olive foncé (survol, focus) | `#3C461A` | blanc dessus 10,1:1 |
+| Or patiné (accents graphiques) | `#AE8C47` | 3,2:1 sur blanc : jamais pour du petit texte ; `#7A5F22` pour le texte doré |
+| Ivoire (fond) | `#FAF8F2` | |
+| Blanc (cartes, tableaux, panier) | `#FFFFFF` | |
+| Anthracite (texte, montants) | `#272A21` | 13,7:1 sur ivoire |
+| Beige clair (séparateurs) | `#E7E2D5` | contour des champs `#8E8977` (≥ 3:1) |
+
+Mise en page : barre de navigation olive foncé à filet doré, onglet actif « découpé » dans le fond ivoire, titres en serif (Cambria) précédés d'un surtitre doré à losange, tuiles vedettes en dégradé olive. Teintes de catégorie dérivées de la charte : olive `#4F5B21`, doré `#AE8C47`, sauge `#7F8A55`, sable `#B3A785`, anthracite `#272A21`.
+
+Typographie : Inter (intégrée, utilisable hors ligne), chiffres tabulaires pour les prix et totaux. Chaque statut associe une couleur à une icône et un libellé (« ✓ 12 en stock », « ⚠ 3 restants », « ✕ Rupture »).
+
+**Ressources de marque** :
+- `jarmonie-logotype-source.png` : logotype « Jar'Monie — L'harmonie Du Goût Preservée » extrait en 600 dpi de *Jarmonie doypack design 1522.pdf*, fond rendu transparent. Les ornements dorés et le cadre de l'étiquette sont retirés, proportions et couleurs conservées. Version allégée : `jarmonie-logotype.png`.
+- `jarmonie-mark.svg` : **emblème de l'application** (icône Windows, barre de navigation, écran de connexion). Tuile olive en dégradé cerclée d'or, bocal ivoire au couvercle doré, vague dorée et monogramme « J » orné d'une feuille d'olivier. `npm run brand:icons` en régénère `icon.ico` et `icon.png`.
+- `jarmonie-bocal.svg` : pictogramme bocal utilisé comme visuel des produits sans photo.
+
+## 9. Points à valider sur site
+
+- Installation de `Setup.exe` sur un poste de caisse représentatif, en particulier avec Smart App Control ou SmartScreen (prévoir la signature de code).
+- Impression sur l'imprimante thermique 80 mm réelle : choix du pilote, découpe, largeur, rendu du logotype. L'imprimante se choisit dans la fenêtre d'impression de Windows.
+- Lecteur SYBLE physique : modèle exact et interface (étiquette sous l'appareil), test Bloc-notes, suffixe Entrée, disposition AZERTY, puis en caisse : un code connu, deux scans consécutifs, un code inconnu, un code à zéro initial, et un scan dans le champ « Code-barres » d'une fiche produit.
+- Photos : `UPLOADTHING_TOKEN` défini sur le serveur de l'API, puis ajout, remplacement et retrait d'une photo réelle (vérifier sa disparition du tableau de bord UploadThing après remplacement).
+- Écran tactile : taille des zones (44 px minimum) et clavier virtuel Windows pour les saisies.
+- Hébergement HTTPS de l'API et latence depuis la boutique ; sauvegardes et branches Neon.
+- Fond de caisse habituel, motifs d'entrées / sorties d'espèces et procédure de clôture (qui compte, qui valide l'écart).
+- Prix, stocks initiaux, grammages « à confirmer » des doypacks, informations légales du ticket (adresse, matricule fiscal).

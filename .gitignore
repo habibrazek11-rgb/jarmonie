@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+out/
+# Installateurs : trop lourds pour GitHub
+release/
+*.log
+.env
+.env.*
+!.env.example
+# Identifiants Neon locaux — ne jamais versionner
+db_link
+*.local.txt
+
+# Sauvegardes locales de la base (données privées)
+backups/

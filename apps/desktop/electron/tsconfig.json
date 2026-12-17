@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM"],
+    "paths": { "@jarmonie/shared": ["../../../packages/shared/src/index.ts"] }
+  },
+  "include": ["./*.ts", "./assets.d.ts", "../src/lib/ticket.ts"]
+}

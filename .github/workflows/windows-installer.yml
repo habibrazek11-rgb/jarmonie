@@ -1,0 +1,26 @@
+# Construit release/windows/Setup.exe sur un runner Windows (déclenchement manuel ou tag v*).
+name: Installateur Windows
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test -w @jarmonie/shared
+      - name: Tests d'intégration API (si une branche Neon de test est configurée)
+        if: ${{ env.TEST_DATABASE_URL != '' }}
+        run: npm run test -w @jarmonie/api
+      - name: Installateur
+        env: { JARMONIE_API_URL: '${{ vars.JARMONIE_API_URL }}' }
+        run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with: { name: JarMonie-Caisse-Setup, path: release/windows/Setup.exe }

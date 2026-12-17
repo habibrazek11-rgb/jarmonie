@@ -1,0 +1,61 @@
+import { createContext, useContext, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import type { CashSession, Category, Discount, Permission, Product, ShopSettings, User } from '@jarmonie/shared';
+import type { LocalConfig, SessionInfo } from './env';
+
+export type Route = 'vente' | 'caisse' | 'historique' | 'revenus' | 'produits' | 'categories' | 'stocks' | 'personnel' | 'utilisateurs';
+
+/** Ligne du panier : conservée par la session tant que la vente n'est pas encaissée. */
+export interface CartLine { productId: number; qty: number }
+
+export interface Session {
+  user: User;
+  /** Session de connexion ouverte côté serveur. */
+  authSession: SessionInfo;
+  can: (p: Permission) => boolean;
+  settings: ShopSettings;
+  setSettings: (s: ShopSettings) => void;
+  categories: Category[];
+  products: Product[];
+  productsLoading: boolean;
+  /** Renvoie false en cas d'échec (déjà signalé à l'utilisateur). */
+  reloadCatalog: () => Promise<boolean>;
+  /** Relecture discrète des stocks (sans message ni indicateur). */
+  refreshCatalog: () => Promise<void>;
+  patchProduct: (p: Product) => void;
+  /** Session de caisse ouverte (null : caisse fermée, undefined : état inconnu). */
+  cash: CashSession | null | undefined;
+  reloadCash: () => Promise<void>;
+  online: boolean;
+  /** Change quand une donnée est enregistrée sur un poste, quel qu'il soit (voir useSync). */
+  rev: number;
+  checkOnline: () => Promise<boolean>;
+  config: LocalConfig;
+  setConfig: (c: LocalConfig) => void;
+  /** Vente en cours : survit aux changements d'écran, vidée à l'encaissement ou à la déconnexion. */
+  cart: CartLine[];
+  setCart: Dispatch<SetStateAction<CartLine[]>>;
+  discount: Discount;
+  setDiscount: Dispatch<SetStateAction<Discount>>;
+  go: (r: Route) => void;
+  logout: () => void;
+}
+
+/** Relit les données d'un écran quand un autre poste (ou celui-ci) a enregistré quelque chose. */
+export function useSync(reload: () => unknown) {
+  const { rev } = useSession();
+  const latest = useRef(reload);
+  latest.current = reload;
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    void latest.current();
+  }, [rev]);
+}
+
+export const SessionCtx = createContext<Session | null>(null);
+export function useSession(): Session {
+  const s = useContext(SessionCtx);
+  if (!s) throw new Error('Session absente');
+  return s;
+}

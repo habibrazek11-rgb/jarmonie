@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Jar'Monie Caisse">
+  <!-- Emblème de l'application : charte Jar'Monie uniquement (olive, olive foncé, doré, ivoire). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5E6B2A"/>
+      <stop offset=".55" stop-color="#3C461A"/>
+      <stop offset="1" stop-color="#272E10"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#D9BE80"/>
+      <stop offset=".5" stop-color="#AE8C47"/>
+      <stop offset="1" stop-color="#8A6C30"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F1ECDD"/>
+    </linearGradient>
+    <clipPath id="jar">
+      <path d="M100 86H156C156 99 186 104 186 130V186C186 201 175 212 160 212H96C81 212 70 201 70 186V130C70 104 100 99 100 86Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Tuile arrondie, anneau doré intérieur -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
+  <rect x="20" y="20" width="216" height="216" rx="48" fill="none" stroke="url(#gold)" stroke-opacity=".55" stroke-width="2"/>
+  <!-- Losanges dorés, rappel de l'ornement des étiquettes -->
+  <path d="M128 26l5 7-5 7-5-7z" fill="url(#gold)"/>
+  <path d="M128 216l5 7-5 7-5-7z" fill="url(#gold)" opacity=".8"/>
+
+  <!-- Bocal : couvercle doré, bague, corps ivoire -->
+  <rect x="88" y="50" width="80" height="26" rx="8" fill="url(#gold)"/>
+  <rect x="88" y="58" width="80" height="2.5" fill="#FFFFFF" opacity=".35"/>
+  <rect x="98" y="76" width="60" height="11" rx="3" fill="#272E10" opacity=".55"/>
+  <path d="M100 86H156C156 99 186 104 186 130V186C186 201 175 212 160 212H96C81 212 70 201 70 186V130C70 104 100 99 100 86Z" fill="url(#glass)"/>
+
+  <g clip-path="url(#jar)">
+    <!-- Vague de l'« harmonie » : remplissage du bocal -->
+    <path d="M60 178C84 164 104 190 128 178S172 164 196 176V220H60Z" fill="#4F5B21" opacity=".14"/>
+    <path d="M60 178C84 164 104 190 128 178S172 164 196 176" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+    <!-- Reflet -->
+    <path d="M82 124C82 112 92 106 100 104V168" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+  </g>
+
+  <!-- Monogramme J surmonté d'une feuille d'olivier -->
+  <path d="M140 122V156C140 172 129 180 117 177C110 175 106 170 105 164" fill="none" stroke="#4F5B21" stroke-width="13" stroke-linecap="round"/>
+  <path d="M140 121C143 105 156 96 172 97C170 112 158 123 140 121Z" fill="url(#gold)"/>
+  <path d="M142 119C150 111 158 105 166 101" fill="none" stroke="#FAF8F2" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+</svg>

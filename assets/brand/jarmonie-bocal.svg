@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Jar'Monie">
+  <!-- Pictogramme « bocal » provisoire, à remplacer par le bocal du logo officiel (voir README). -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#FAF8F2"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#AE8C47" stroke-width="6"/>
+  <rect x="76" y="34" width="104" height="30" rx="8" fill="#AE8C47"/>
+  <rect x="76" y="54" width="104" height="10" fill="#8F7234"/>
+  <rect x="88" y="64" width="80" height="14" rx="3" fill="#3C461A"/>
+  <path d="M88 76H168C168 92 200 96 200 124V194C200 210 188 222 172 222H84C68 222 56 210 56 194V124C56 96 88 92 88 76Z" fill="#4F5B21"/>
+  <rect x="74" y="130" width="108" height="62" rx="10" fill="#FAF8F2"/>
+  <path d="M128 143L135 161L128 179L121 161Z M110 161L128 155L146 161L128 167Z" fill="#AE8C47"/>
+  <path d="M84 161H106M150 161H172" stroke="#AE8C47" stroke-width="4" stroke-linecap="round"/>
+  <path d="M70 128V108" stroke="#FAF8F2" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
+</svg>

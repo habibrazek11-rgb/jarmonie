@@ -1,0 +1,43 @@
+{
+  "name": "jarmonie-caisse",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Jar'Monie Caisse — caisse électronique Windows (Electron + API + PostgreSQL Neon)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck -w @jarmonie/shared && npm run typecheck -w @jarmonie/api && npm run typecheck -w @jarmonie/desktop",
+    "test": "npm run test -w @jarmonie/shared && npm run test -w @jarmonie/api",
+    "dev:api": "npm run dev -w @jarmonie/api",
+    "dev:desktop": "npm run dev -w @jarmonie/desktop",
+    "build:api": "npm run build -w @jarmonie/api",
+    "build:desktop": "npm run build -w @jarmonie/desktop",
+    "db:migrate": "npm run db:migrate -w @jarmonie/api",
+    "db:import": "npm run db:import -w @jarmonie/api --",
+    "db:seed": "npm run db:seed -w @jarmonie/api",
+    "catalog:export": "npm run catalog:export -w @jarmonie/api",
+    "brand:icons": "node scripts/make-icons.mjs",
+    "dist:win": "npm run brand:icons && npm run dist:win -w @jarmonie/desktop && node scripts/finalize-installer.mjs",
+    "dist:online": "npm run brand:icons && npm run dist:online -w @jarmonie/desktop && node scripts/finalize-installer.mjs",
+    "test:local": "npm run build:local -w @jarmonie/desktop && node apps/desktop/e2e/local.mjs",
+    "test:e2e": "npm run build:desktop && node apps/desktop/e2e/e2e.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

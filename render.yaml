@@ -1,0 +1,23 @@
+# Hébergement de l'API sur Render (Dashboard → New → Blueprint). Les secrets se saisissent sur Render, jamais ici.
+services:
+  - type: web
+    name: jarmonie-api
+    runtime: node
+    region: ohio # même région que la base Neon (us-east-2)
+    plan: free # s'endort après 15 min sans visite ; « 0.5c-512mb » (7 $/mois) reste toujours allumé
+    buildCommand: npm ci --include=dev --workspace @jarmonie/api --include-workspace-root && npm run build:api
+    startCommand: cd apps/api && node dist/scripts/migrate.mjs && node dist/src/server.mjs
+    healthCheckPath: /sync # sans lecture de la base : Neon peut se mettre en veille
+    buildFilter:
+      paths: [apps/api/**, packages/shared/**, package.json, package-lock.json, render.yaml]
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: UPLOADTHING_TOKEN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

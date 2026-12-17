@@ -1,0 +1,43 @@
+appId: tn.jarmonie.caisse
+productName: Jar'Monie Caisse
+copyright: Copyright © 2026 Jar'Monie
+directories:
+  output: ../../release/windows
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.png
+  - package.json
+  - "!build/catalogue/**/*"
+  - "!**/*.map"
+asar: true
+electronVersion: 45.7.0
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  executableName: JarMonieCaisse
+  # Nom neutre pendant la construction (Windows bloque le lancement intermédiaire d’un exe nommé « setup »),
+  # puis copie vers release/windows/Setup.exe par scripts/finalize-installer.mjs.
+  artifactName: JarMonieCaisse-${version}-x64.${ext}
+  signAndEditExecutable: true
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  createDesktopShortcut: true
+  shortcutName: Jar'Monie Caisse
+  uninstallDisplayName: Jar'Monie Caisse
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  language: "1036"
+  installerLanguages: [fr_FR]
+  deleteAppDataOnUninstall: false
+  # Le nom « Setup.exe » est imposé par le livrable ; NSIS émet alors l’avertissement 9000
+  # (heuristique Windows sur les noms « setup »). L’installateur embarque un manifeste
+  # RequestExecutionLevel, donc sans effet sur l’élévation : on ne le traite pas en erreur.
+  warningsAsErrors: false
