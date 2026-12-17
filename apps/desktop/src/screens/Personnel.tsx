@@ -7,6 +7,8 @@ import { useSession, useSync } from '../session';
 import { AccountPicker } from '../components/AccountPicker';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { staffDoc } from '../lib/exports';
 import { PasswordInput } from '../components/PasswordInput';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
@@ -127,6 +129,7 @@ export function PersonnelScreen() {
           <div className="sub">{manager ? 'Pointage, heures du mois, congés et fiches des employés' : 'Touchez votre nom, puis saisissez votre code'}</div>
         </div>
         <div className="actions">
+          {manager && <DownloadButton disabled={!rows || !entries || !leaves} build={() => staffDoc({ monthLabel: monthLabel(month), employees, rows: rows!, entries: entries!, leaves: leaves! })} />}
           <RefreshButton onRefresh={load} done="Personnel à jour." />
           {manager && tab === 'pointages' && <button className="btn btn-primary" disabled={!active.length} onClick={() => setDialog({ kind: 'entry', entry: null })}><Icon name="plus" size={18} />Ajouter un pointage</button>}
           {manager && tab === 'conges' && <button className="btn btn-primary" disabled={!active.length} onClick={() => setDialog({ kind: 'leave' })}><Icon name="plus" size={18} />Ajouter un congé</button>}

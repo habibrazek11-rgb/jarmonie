@@ -3,6 +3,8 @@ import { CASHIER_DEFAULT, GRANTS, normalizeGrants, ROLE_LABELS, toggleGrant, typ
 import { useSession, useSync } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { usersDoc } from '../lib/exports';
 import { PasswordInput } from '../components/PasswordInput';
 import { Modal } from '../components/Modal';
 import { RefreshButton } from '../components/RefreshButton';
@@ -97,6 +99,7 @@ export function UsersScreen() {
           <div className="sub">Comptes, rôles, mots de passe et sessions de connexion</div>
         </div>
         <div className="actions">
+          <DownloadButton disabled={!users || !sessions} build={() => usersDoc(list, sessions!, { tous: 'actifs', admin: 'administrateurs', caissier: 'caissiers', inactifs: 'désactivés' }[filter], q)} />
           <RefreshButton onRefresh={refreshAll} done="Données à jour." />
           <button className="btn btn-primary" onClick={() => setModal({ kind: 'form', user: null })}><Icon name="plus" size={18} />Nouvel utilisateur</button>
         </div>

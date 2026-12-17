@@ -2,7 +2,7 @@
 //   node apps/desktop/e2e/postes.mjs [dossier de l'API compilée]   (nécessite TEST_DATABASE_URL et `npm run build:desktop`)
 import { _electron as electron } from 'playwright-core';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -161,6 +161,85 @@ try {
   await nav(a, 'Historique');
   await a.waitForTimeout(1500);
   check('Historique de l’administrateur : toutes les ventes', (await a.locator('.page .table tbody tr').count()) === 3);
+
+  // Télécharger : PDF et CSV de chaque écran de l'administrateur. JM_EXPORTS=dossier pour garder les fichiers.
+  const out = process.env.JM_EXPORTS ?? mkdtempSync(join(tmpdir(), 'jm-exports-'));
+  if (process.env.JM_EXPORTS) mkdirSync(out, { recursive: true }); else dirs.push(out);
+  const stub = (mode) => apps[0].evaluate(({ dialog }, [dir, mode]) => {
+    dialog.showSaveDialog = async (_w, o) => {
+      globalThis.lastDialog = o;
+      return mode === 'annuler' ? { canceled: true, filePath: '' } : { canceled: false, filePath: mode === 'invalide' ? `${dir}/absent/x.pdf` : `${dir}/${o.defaultPath.split(/[\\/]/).pop()}` };
+    };
+  }, [out, mode]);
+  await stub('ok');
+  await call(a, 'POST', '/products', { sku: 'PIEGE', name: '=1+1;"piège"', barcode: '0012345678905', price: 12500, initialStock: 3 });
+  await call(a, 'POST', '/hr/employees', { name: 'Sami Test', position: 'Barista', phone: '+216 20 123 456', payType: 'heure', payRate: 5000 });
+  await call(a, 'POST', '/cash/movements', { kind: 'entree', amount: 2000, reason: 'Achat de lait' });
+  // 450 ventes de plus : l'historique dépasse la limite de 200 lignes par lecture.
+  await admin.query(`INSERT INTO ${schema}.sales (ticket_number, idempotency_key, request_hash, cashier_id, subtotal_millimes, total_millimes, payment_method)
+    SELECT 'E2E-' || lpad(n::text, 4, '0'), gen_random_uuid(), 'x', (SELECT min(id) FROM ${schema}.users), 1000, 1000, 'carte' FROM generate_series(1, 450) n`);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
+  const fileOf = (name, ext) => join(out, `JarMonie-${name}-${today}.${ext}`);
+  const download = async (kind) => {
+    const before = await a.locator('.toast').count();
+    await a.locator('.page .download > .btn').click();
+    await a.locator('.download-menu button', { hasText: kind }).click();
+    await a.waitForFunction(() => !document.querySelector('.download > .btn')?.disabled, null, { timeout: 30000 });
+    return before;
+  };
+  const month = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Tunis', month: 'long', year: 'numeric' }).format(new Date()).normalize('NFD').replace(/[^a-z0-9 ]/g, '').replace(' ', '-');
+  const expected = [
+    ['Caisse', 'caisse', ['Achat de lait', 'Sessions de caisse', 'Attendu en caisse']],
+    ['Historique', 'ventes', ['Ticket;Date;Caissier;Paiement;Articles;Total TND', 'E2E-0001', 'E2E-0450', 'Amine']],
+    ['Revenus', 'revenus', ['Par jour', 'Par catégorie', 'Meilleures ventes', 'Par caissier', 'Par heure']],
+    ['Produits', 'produits', ['Référence;Code-barres;Produit', '"=""0012345678905"""', `"'=1+1;""piège"""`, ';12,500;']],
+    ['Catégories', 'categories', ['N°;Catégorie;Produits', 'Glaces du poste 2']],
+    ['Stocks', 'stocks-produits', ['Stock des produits', 'Mouvements de stock', 'Café renommé']],
+    ['Personnel', `personnel-${month}`, ['Sami Test', '"=""+216 20 123 456"""', 'Heures du mois', 'Congés et absences']],
+    ['Utilisateurs', 'utilisateurs', ['AMINE', 'Administrateur', 'Sessions ouvertes']],
+  ];
+  for (const [screen, name, words] of expected) {
+    await nav(a, screen);
+    await a.waitForSelector('.page .download > .btn:not([disabled])', { timeout: 15000 });
+    await a.waitForTimeout(1200);
+    await download('CSV');
+    await download('PDF');
+    const csv = existsSync(fileOf(name, 'csv')) ? readFileSync(fileOf(name, 'csv'), 'utf8') : '';
+    const pdf = existsSync(fileOf(name, 'pdf')) ? readFileSync(fileOf(name, 'pdf')) : Buffer.alloc(0);
+    const missing = words.filter((w) => !csv.includes(w));
+    check(`Télécharger ${screen} : CSV complet et PDF valide`, csv.startsWith('﻿') && !missing.length && !/undefined|NaN|\[object/.test(csv) && pdf.subarray(0, 5).toString() === '%PDF-' && pdf.length > 5000, missing.length ? `manque : ${missing.join(' | ')}` : `${csv.split('\r\n').length - 1} lignes, PDF ${Math.round(pdf.length / 1024)} Ko`);
+    if (screen === 'Historique') check('Historique téléchargé : toutes les ventes, pas seulement une page', csv.trim().split('\r\n').length === 454);
+    if (screen === 'Utilisateurs') check('Utilisateurs téléchargés : aucun mot de passe', !/argon|\$2|scrypt|mot de passe|password/i.test(csv));
+    await a.waitForTimeout(300);
+    await apps[0].evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setSize(1180, 720); });
+    await a.waitForTimeout(400);
+    const fits = await a.evaluate(() => { const r = document.querySelector('.download').getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0 && document.documentElement.scrollWidth <= innerWidth; });
+    check(`${screen} : bouton entier dans la plus petite fenêtre`, fits);
+    await a.screenshot({ path: join(out, `ecran-${name}.png`) });
+    await apps[0].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize());
+  }
+  await nav(a, 'Produits');
+  await a.fill('.page .search input', 'PC1');
+  await a.waitForTimeout(800);
+  await download('CSV');
+  check('Produits filtrés : seul le résultat de la recherche est téléchargé', readFileSync(fileOf('produits', 'csv'), 'utf8').trim().split('\r\n').length === 2);
+  await a.locator('.page .download > .btn').click();
+  await a.screenshot({ path: join(root, 'docs/captures/54-telecharger-pdf-csv.png') });
+  await a.keyboard.press('Escape');
+  check('Menu Télécharger : fermé par Échap', (await a.locator('.download-menu').count()) === 0);
+  await a.waitForTimeout(6000);
+  await stub('annuler');
+  await download('PDF');
+  check('Enregistrement annulé : aucun message d’erreur', (await a.locator('.toast').count()) === 0);
+  await stub('invalide');
+  await download('PDF');
+  check('Dossier impossible : message clair', /n’a pas pu être créé/.test(await a.locator('.toasts').innerText()));
+  await nav(a, 'Vente');
+  await a.waitForSelector('.product');
+  check('Vente : pas de bouton Télécharger', (await a.locator('.download').count()) === 0);
+  const seenByCashier = [];
+  for (const x of await b.locator('.nav-item').allInnerTexts()) { await nav(b, x.trim().split('\n')[0]); await b.waitForTimeout(700); if (await b.locator('.download').count()) seenByCashier.push(x); }
+  check('Caissier : aucun bouton Télécharger', seenByCashier.length === 0, seenByCashier.join(', '));
 
   // Au repos : la base n'est pas sollicitée, presque rien n'est transféré.
   await a.waitForTimeout(6000);

@@ -49,6 +49,10 @@ declare global {
         startOver(): Promise<LocalResult>;
         lastAutoBackup(): Promise<string | null>;
       };
+      /** Enregistre les données d'un écran (PDF ou CSV) à l'endroit choisi. */
+      report: {
+        save(doc: import('./lib/report').ReportDoc, format: import('./lib/report').ReportFormat, shop: ShopSettings, madeBy: string): Promise<LocalResult>;
+      };
       printer: {
         list(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>;
         printTicket(sale: Sale, shop: ShopSettings, reprint: boolean): Promise<{ ok: boolean; error?: string }>;

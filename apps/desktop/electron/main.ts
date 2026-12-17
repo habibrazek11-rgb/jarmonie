@@ -4,6 +4,8 @@ import { hostname } from 'node:os';
 import { loadConfig, saveConfig, validateApiUrl, type LocalConfig } from './config';
 import { printCashReport, printTicket, listPrinters } from './print';
 import type { CashReport, Sale, ShopSettings } from '@jarmonie/shared';
+import type { ReportDoc, ReportFormat } from '../src/lib/report';
+import { exportReport } from './export';
 
 /** Version autonome (Setup.exe livré) : base et API dans l'application, sans Internet. Fixé à la compilation. */
 declare const __LOCAL_MODE__: boolean;
@@ -302,6 +304,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('print:cashReport', (_e, report: CashReport, shop: ShopSettings) =>
     printCashReport(report, shop, { deviceName: config.printerName, silent: config.silentPrint, logo: config.printLogo }),
   );
+
+  ipcMain.handle('report:save', (_e, doc: ReportDoc, format: ReportFormat, shop: ShopSettings, madeBy: string) => exportReport(win!, doc, format, shop, madeBy));
 
   createWindow();
 });

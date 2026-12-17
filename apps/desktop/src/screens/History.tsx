@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatAmount, type PaymentMethod, type Sale } from '@jarmonie/shared';
 import { useSession, useSync } from '../session';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { salesReport } from '../lib/exports';
 import { TicketPreview } from '../components/TicketPreview';
 import { call, errorMessage } from '../lib/api';
 import { usePrint } from '../lib/usePrint';
@@ -69,6 +71,7 @@ export function HistoryScreen() {
             <Icon name="search" className="lead" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N° de ticket" aria-label="Rechercher un ticket" style={{ minHeight: 44, paddingRight: 12 }} />
           </div>
+          <DownloadButton build={() => salesReport(from, to, q)} />
         </div>
       </div>
       <div className="split">

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatAmount, type RevenueReport } from '@jarmonie/shared';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { revenueDoc } from '../lib/exports';
 import { useSync } from '../session';
 import { call, errorMessage } from '../lib/api';
 
@@ -77,6 +79,7 @@ export function RevenueScreen() {
             <input type="date" className="input" value={from} max={to} onChange={(e) => { if (e.target.value) { setPreset(null); setRange([e.target.value, to]); } }} /></label>
           <label className="field" style={{ flexDirection: 'row', alignItems: 'center' }}><span>au</span>
             <input type="date" className="input" value={to} min={from} max={isoToday()} onChange={(e) => { if (e.target.value) { setPreset(null); setRange([from, e.target.value]); } }} /></label>
+          <DownloadButton disabled={!report || loading} build={() => revenueDoc(report!)} />
         </div>
       </div>
       <div className="page-body" aria-busy={loading}>

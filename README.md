@@ -123,6 +123,8 @@ Particularités de construction :
 | `Page préc.` / `Page suiv.` | Page précédente / suivante de la grille de vente |
 | `Alt+1…9` | Vente, Caisse, Historique, Revenus, Produits, Catégories, Stocks, Personnel, Utilisateurs (selon les droits) |
 
+**Télécharger** (administrateur, tous les écrans sauf Vente) : PDF ou CSV pour Excel, avec le filtre et la période affichés. Mouvements de stock : les 500 plus récents ; sessions de caisse : les 200 plus récentes.
+
 **Grilles paginées** : l'écran de vente et l'écran **Produits** affichent 4 produits par ligne, avec une pagination en bas de grille. En vente, le nombre de lignes s'adapte à la hauteur de l'écran (2 lignes en 1366 × 768, 3 en 1920 × 1080) pour ne jamais faire défiler ; **Produits** affiche 12 cartes par page et **Stocks** 10 lignes par page. La recherche et les filtres reviennent à la page 1.
 
 **Vente en cours** : le panier (articles, quantités, remise) est conservé quand on passe à un autre écran ; une pastille dorée sur l'onglet **Vente** indique le nombre d'articles en attente. Il n'est vidé qu'après l'encaissement (« Nouvelle vente »), par « Vider le panier » ou à la déconnexion.

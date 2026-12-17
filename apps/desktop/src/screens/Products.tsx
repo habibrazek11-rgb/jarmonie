@@ -3,6 +3,8 @@ import { contentFromVariant, formatAmount, formatQty, itemsIn, sameMeasure, UNIT
 import { useSession } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { productsReport } from '../lib/exports';
 import { Photo } from '../components/Photo';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
@@ -50,6 +52,7 @@ export function ProductsScreen() {
           <div className="sub">{s.products.filter((p) => p.active).length} produits actifs · prix en TND</div>
         </div>
         <div className="actions">
+          <DownloadButton build={() => productsReport(list, { tous: 'actifs', 'a-definir': 'prix à définir', inactifs: 'inactifs' }[filter], q)} />
           <button className="btn btn-primary" onClick={() => setModal({ kind: 'edit', product: null })}><Icon name="plus" size={18} />Nouveau produit</button>
         </div>
       </div>

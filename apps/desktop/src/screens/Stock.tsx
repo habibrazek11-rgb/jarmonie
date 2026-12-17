@@ -3,6 +3,8 @@ import { categoryLevel, formatQty, itemsIn, stockLevel, type StockMovement } fro
 import { useSession } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { stockReport } from '../lib/exports';
 import { AdjustModal } from '../components/AdjustModal';
 import type { StockFocus } from '../components/StockAlerts';
 import { CategoryStockBadge, StockBadge } from '../components/StockBadge';
@@ -83,7 +85,14 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
     <div className="page">
       <div className="page-head">
         <div><div className="eyebrow">Catalogue</div><h1>Stocks</h1><div className="sub"><span className="live-dot" aria-hidden="true" />Mis à jour automatiquement après chaque vente{canWrite ? '' : ' · consultation seulement'}</div></div>
-        <div className="actions"><RefreshButton onRefresh={refresh} done="Stocks à jour." /></div>
+        <div className="actions">
+          <DownloadButton build={() => stockReport({
+            products: byCategory ? null : list, categories: byCategory ? catList : null, movesOf,
+            only: selected ? [selected.name, selected.variant].filter(Boolean).join(' ') : selectedCat?.name ?? null,
+            filterLabel: { tous: null, bas: 'stock bas', rupture: 'rupture' }[filter], q,
+          })} />
+          <RefreshButton onRefresh={refresh} done="Stocks à jour." />
+        </div>
       </div>
       <div className="split">
         <div className="page-body">

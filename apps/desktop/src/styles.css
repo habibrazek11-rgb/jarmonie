@@ -818,7 +818,7 @@ img { max-width: 100%; }
 .coupon[aria-pressed='true'] { border: 2px solid var(--jm-olive); background: var(--jm-olive-50); color: var(--jm-olive-dark); }
 .alert-row .cell-title, .alert-row .cell-sub { display: block; }
 .user-menu.stock-alerts { z-index: 90; } /* au-dessus des messages */
-.toast { cursor: pointer; }
+.toast { cursor: pointer; overflow-wrap: anywhere; }
 /* Fenêtre ouverte : seulement le dernier message, pour ne pas couvrir les champs. */
 body:has(.modal):not(:has(.ticket-preview)) .toast:not(:last-child) { display: none; } /* ticket : aucun champ à couvrir, toutes les alertes */
 /* Petits écrans : encaissement complet (ticket de réduction et monnaie à rendre) sans défilement. */
@@ -906,3 +906,11 @@ body:has(.modal):not(:has(.ticket-preview)) .toast:not(:last-child) { display: n
 .password-eye { position: absolute; top: 4px; bottom: 4px; right: 4px; width: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--jm-olive); cursor: pointer; }
 .password-eye:hover { background: var(--jm-olive-100); }
 .password-eye:focus-visible { outline: 2px solid var(--jm-olive); outline-offset: -4px; }
+
+/* Télécharger : choix du format */
+.download { position: relative; }
+.download-menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 250px; padding: 6px; background: var(--jm-white); border: 1px solid var(--jm-line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(39, 42, 33, .18); }
+.download-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--jm-olive-dark); font: inherit; text-align: left; cursor: pointer; }
+.download-menu button:hover, .download-menu button:focus-visible { background: var(--jm-olive-50); }
+.download-menu span { font-size: .85rem; color: var(--jm-ink-muted); }
+.download-menu strong { display: block; font-size: .95rem; color: var(--jm-olive-dark); }

@@ -3,6 +3,8 @@ import { CATEGORY_COLORS, categoryLevel, defaultConsumption, formatAmount, forma
 import { useSession } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { categoriesReport } from '../lib/exports';
 import { Modal } from '../components/Modal';
 import { Photo } from '../components/Photo';
 import { AdjustModal } from '../components/AdjustModal';
@@ -79,6 +81,7 @@ export function CategoriesScreen() {
           <div className="sub">{cats.length} catégorie{cats.length > 1 ? 's' : ''} · ordre d’affichage des filtres de l’écran de vente</div>
         </div>
         <div className="actions">
+          <DownloadButton build={() => categoriesReport(found, (c) => cats.indexOf(c) + 1, value, filter === 'toutes' ? null : FILTERS.find(([f]) => f === filter)![1], q)} />
           <button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={18} />Nouvelle catégorie</button>
         </div>
       </div>

@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld('jarmonie', {
     startOver: () => ipcRenderer.invoke('local:startOver'),
     lastAutoBackup: () => ipcRenderer.invoke('local:lastAutoBackup'),
   },
+  report: {
+    save: (doc: unknown, format: string, shop: unknown, madeBy: string) => ipcRenderer.invoke('report:save', doc, format, shop, madeBy),
+  },
   printer: {
     list: () => ipcRenderer.invoke('printers:list'),
     printTicket: (sale: unknown, shop: unknown, reprint: boolean) => ipcRenderer.invoke('print:ticket', sale, shop, reprint),

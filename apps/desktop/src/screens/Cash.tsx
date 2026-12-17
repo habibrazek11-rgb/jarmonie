@@ -3,6 +3,8 @@ import { formatAmount, type CashMovementKind, type CashReport, type CashSession,
 import { useSession, useSync } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { DownloadButton } from '../components/DownloadButton';
+import { cashDoc } from '../lib/exports';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
 import { JAR_URL, LOGOTYPE_URL } from '../components/Brand';
@@ -66,14 +68,15 @@ export function CashScreen() {
           <h1>Caisse</h1>
           <div className="sub">Fond de caisse, entrées et sorties d’espèces, clôture et rapport Z</div>
         </div>
-        {session && (
-          <div className="actions">
+        <div className="actions">
+          <DownloadButton build={cashDoc} />
+          {session && <>
             <button className="btn" onClick={() => setModal({ kind: 'move', move: 'entree' })}><Icon name="arrowDown" size={18} />Entrée d’espèces</button>
             <button className="btn" onClick={() => setModal({ kind: 'move', move: 'sortie' })}><Icon name="arrowUp" size={18} />Sortie d’espèces</button>
             <button className="btn" onClick={() => setModal({ kind: 'report', report: report! })}><Icon name="eye" size={18} />Rapport X</button>
             <button className="btn btn-primary" onClick={() => setModal({ kind: 'close' })}><Icon name="lock" size={18} />Clôturer la caisse</button>
-          </div>
-        )}
+          </>}
+        </div>
       </div>
       <div className="page-body">
         {error && <div className="notice danger" role="alert" style={{ marginBottom: 12 }}><Icon name="alert" />{error}<button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => void load()}>Réessayer</button></div>}
