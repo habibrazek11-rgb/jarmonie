@@ -76,7 +76,7 @@ const productBody = z.object({
 });
 
 const userBody = z.object({
-  username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,32}$/, 'Identifiant : 3 à 32 caractères (a-z, 0-9, . _ -)'),
+  username: z.string().trim().regex(/^[A-Za-z0-9._-]{3,32}$/, 'Identifiant : 3 à 32 caractères (lettres sans accent, chiffres, . _ -)'),
   displayName: z.string().trim().min(1).max(80),
   role: z.enum(['admin', 'caissier']),
   /** Autorisations d'un caissier ; null : celles du rôle. Sans effet pour un administrateur, qui a tous les droits. */
@@ -178,11 +178,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     },
   }, async (req) => {
     const body = z.object({
-      username: z.string().trim().toLowerCase().min(1),
+      username: z.string().trim().min(1).max(64),
       password: z.string().min(1),
       station: z.string().trim().max(80).nullish(),
     }).parse(req.body);
-    const { rows } = await pool.query('SELECT * FROM users WHERE username = $1', [body.username]);
+    // Majuscules ou minuscules : même compte.
+    const { rows } = await pool.query('SELECT * FROM users WHERE lower(username) = lower($1)', [body.username]);
     const row = rows[0];
     // Préparé pendant la vérification du mot de passe, envoyé seulement si elle réussit. En cas d'échec, l'application charge elle-même ses données.
     const ready = row?.active ? loadStart(rowToUser(row)).catch(() => null) : null;
@@ -234,6 +235,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     }).parse(req.body);
     // Le nom figure sur les tickets : un caissier ne peut pas le changer lui-même.
     if (b.displayName !== undefined && b.displayName !== req.user.displayName) requirePermission(req.user, 'users.manage');
+    // Seul un administrateur change les mots de passe : le sien ici, ceux des caissiers dans « Utilisateurs ».
+    if (b.newPassword) requirePermission(req.user, 'users.manage');
     const hash = b.newPassword ? await hashPassword(b.newPassword) : null;
     const user = await withTransaction(pool, async (c) => {
       const { rows: [cur] } = await c.query('SELECT password_hash FROM users WHERE id = $1 FOR UPDATE', [req.user.id]);
@@ -676,6 +679,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/sales/:id', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'sale.read');
     const { id } = idParam.parse(req.params);
+    if (req.user.role !== 'admin' && !(await pool.query('SELECT 1 FROM sales WHERE id = $1 AND cashier_id = $2', [id, req.user.id])).rows.length) {
+      throw new ApiError('NOT_FOUND', 'Vente introuvable.');
+    }
     const sale = await loadSale(pool, 'id', id);
     if (!sale) throw new ApiError('NOT_FOUND', 'Vente introuvable.');
     return { sale };
@@ -692,6 +698,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     }).parse(req.query);
     const where: string[] = [];
     const params: unknown[] = [];
+    // Un caissier ne voit que ses propres ventes, liste et totaux compris.
+    if (req.user.role !== 'admin') { params.push(req.user.id); where.push(`s.cashier_id = $${params.length}`); }
     // Bornes de dates interprétées dans le fuseau de Tunis.
     if (q.from) { params.push(q.from); where.push(`s.created_at >= ($${params.length}::date)::timestamp AT TIME ZONE 'Africa/Tunis'`); }
     if (q.to) { params.push(q.to); where.push(`s.created_at < ($${params.length}::date + 1)::timestamp AT TIME ZONE 'Africa/Tunis'`); }

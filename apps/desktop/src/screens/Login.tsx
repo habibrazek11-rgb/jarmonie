@@ -3,6 +3,7 @@ import type { LoginStart, User } from '@jarmonie/shared';
 import type { SessionInfo } from '../env';
 import { JarMark, Logotype } from '../components/Brand';
 import { Icon } from '../components/Icon';
+import { PasswordInput } from '../components/PasswordInput';
 
 export function LoginScreen({ local, onLogin, onEditServer, onStartOver }: { local: boolean; onStartOver: () => void; onLogin: (u: User, s: SessionInfo, start: LoginStart | null) => void; onEditServer: () => void }) {
   const [username, setUsername] = useState('');
@@ -60,7 +61,7 @@ export function LoginScreen({ local, onLogin, onEditServer, onStartOver }: { loc
     setBusy(true);
     setError(null);
     if (waking.current) await waking.current;
-    const r = await window.jarmonie.auth.login(username.trim().toLowerCase(), password);
+    const r = await window.jarmonie.auth.login(username.trim(), password);
     setBusy(false);
     if (r.ok) onLogin(r.data.user, r.data.session, r.data.start);
     else {
@@ -85,7 +86,7 @@ export function LoginScreen({ local, onLogin, onEditServer, onStartOver }: { loc
           </label>
           <label className="field">
             <span>Mot de passe</span>
-            <input className="input" type="password" value={password} onChange={(e) => { void warm(); setPassword(e.target.value); }} autoComplete="current-password" />
+            <PasswordInput value={password} onChange={(e) => { void warm(); setPassword(e.target.value); }} autoComplete="current-password" />
           </label>
           {slow && !local && <div className="notice info" role="status"><Icon name="refresh" />Connexion au serveur en cours… La première ouverture de la journée peut prendre une minute.</div>}
           {error && (

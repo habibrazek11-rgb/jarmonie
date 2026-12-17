@@ -32,7 +32,7 @@ export const GRANTS: readonly { perm: Permission; label: string; hint: string }[
   { perm: 'sale.create', label: 'Vendre', hint: 'Écran de vente et encaissement' },
   { perm: 'sale.discount', label: 'Faire une remise', hint: 'Jusqu’au plafond, et ticket de réduction' },
   { perm: 'sale.discount.unlimited', label: 'Remise sans plafond', hint: 'Dépasse la limite des caissiers' },
-  { perm: 'sale.read', label: 'Historique des ventes', hint: 'Consulter et réimprimer les tickets' },
+  { perm: 'sale.read', label: 'Historique des ventes', hint: 'Consulter et réimprimer ses propres tickets' },
   { perm: 'cash.operate', label: 'Gérer la caisse', hint: 'Ouverture, clôture, entrées et sorties' },
   { perm: 'cash.manage', label: 'Historique des caisses', hint: 'Rapports Z des jours passés' },
   { perm: 'stock.read', label: 'Voir les stocks', hint: 'Quantités, mouvements et alertes' },

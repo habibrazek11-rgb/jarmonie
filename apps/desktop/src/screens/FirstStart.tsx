@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Logotype } from '../components/Brand';
 import { Icon } from '../components/Icon';
+import { PasswordInput } from '../components/PasswordInput';
 
 /** Premier démarrage de la version autonome : compte du propriétaire, ou reprise d'une sauvegarde. */
 export function FirstStart({ onReady }: { onReady: () => void }) {
@@ -42,10 +43,10 @@ export function FirstStart({ onReady }: { onReady: () => void }) {
           </label>
           <div className="grid-2">
             <label className="field"><span>Mot de passe</span>
-              <input className="input" name="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              <PasswordInput name="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
             </label>
             <label className="field"><span>Confirmer</span>
-              <input className="input" name="again" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
+              <PasswordInput name="again" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
             </label>
           </div>
           <div className="notice warning"><Icon name="alert" />Notez ce mot de passe : il ne peut pas être retrouvé.</div>

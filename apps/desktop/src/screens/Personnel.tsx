@@ -7,6 +7,7 @@ import { useSession, useSync } from '../session';
 import { AccountPicker } from '../components/AccountPicker';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { PasswordInput } from '../components/PasswordInput';
 import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
 import { RefreshButton } from '../components/RefreshButton';
@@ -307,7 +308,7 @@ function PinDialog({ person, action, onClose, onDone }: { person: BoardEmployee;
     <Modal title={`${action === 'in' ? 'Arrivée' : 'Départ'} — ${person.name}`} onClose={onClose} locked={busy}
       footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={pin.length < 4 || busy} onClick={() => void save()}><Icon name="check" size={18} />Valider</button></>}>
       <label className="field"><span>Votre code de pointage</span>
-        <input className="input num input-lg" type="password" inputMode="numeric" autoComplete="off" value={pin} data-autofocus
+        <PasswordInput className="input num input-lg" inputMode="numeric" autoComplete="off" value={pin} data-autofocus
           onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
       </label>
       {alert}

@@ -3,6 +3,7 @@ import { CASHIER_DEFAULT, GRANTS, normalizeGrants, ROLE_LABELS, toggleGrant, typ
 import { useSession, useSync } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
+import { PasswordInput } from '../components/PasswordInput';
 import { Modal } from '../components/Modal';
 import { RefreshButton } from '../components/RefreshButton';
 import { call, errorMessage } from '../lib/api';
@@ -231,8 +232,8 @@ function UserForm({ user, self, onClose, onSaved }: { user: UserSummary | null; 
         <div className="grid-2">
           <label className="field"><span>Nom affiché</span><input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={80} data-autofocus /></label>
           <label className="field"><span>Identifiant de connexion</span>
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} spellCheck={false} maxLength={32} />
-            <span className="field-hint">3 à 32 caractères : a-z, 0-9, . _ -</span>
+            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} spellCheck={false} maxLength={32} />
+            <span className="field-hint">3 à 32 caractères : lettres sans accent (majuscules ou minuscules), chiffres, . _ -</span>
           </label>
         </div>
         <div className="field">
@@ -263,7 +264,7 @@ function UserForm({ user, self, onClose, onSaved }: { user: UserSummary | null; 
           </div>
         )}
         <label className="field"><span>{user ? 'Nouveau mot de passe (laisser vide pour ne pas changer)' : 'Mot de passe (6 caractères minimum)'}</span>
-          <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </label>
         {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}
         <button hidden />

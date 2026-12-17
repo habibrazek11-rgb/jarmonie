@@ -17,8 +17,8 @@ const { values } = parseArgs({
     reset: { type: 'boolean', default: false },
   },
 });
-if (!values.username || !/^[a-z0-9._-]{3,32}$/.test(values.username)) {
-  console.error('--username requis (3 à 32 caractères a-z 0-9 . _ -)');
+if (!values.username || !/^[A-Za-z0-9._-]{3,32}$/.test(values.username)) {
+  console.error('--username requis (3 à 32 caractères : lettres sans accent, chiffres, . _ -)');
   process.exit(1);
 }
 if (values.role !== 'admin' && values.role !== 'caissier') {
@@ -30,6 +30,9 @@ const password = process.env.NEW_USER_PASSWORD ?? randomBytes(9).toString('base6
 const pool = createPool({ connectionString: requireEnv('DATABASE_URL'), schema: process.env.DATABASE_SCHEMA || undefined, max: 1 });
 try {
   const hash = await hashPassword(password);
+  // « Admin » et « admin » : même compte.
+  const { rows: [same] } = await pool.query('SELECT username FROM users WHERE lower(username) = lower($1)', [values.username]);
+  if (same) values.username = same.username as string;
   const { rows } = await pool.query(
     `INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $2, $3, $4)
      ON CONFLICT (username) DO ${values.reset ? 'UPDATE SET password_hash = EXCLUDED.password_hash, token_version = users.token_version + 1, active = true' : 'NOTHING'}

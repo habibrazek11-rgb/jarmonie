@@ -26,7 +26,7 @@ export interface LocalOptions {
 
 const ownerSchema = z.object({
   displayName: z.string().trim().min(1, 'Nom obligatoire.').max(80),
-  username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,32}$/, 'Identifiant : 3 à 32 caractères (lettres sans accent, chiffres, . _ -).'),
+  username: z.string().trim().regex(/^[A-Za-z0-9._-]{3,32}$/, 'Identifiant : 3 à 32 caractères (lettres sans accent, chiffres, . _ -).'),
   password: z.string().min(6, 'Mot de passe : 6 caractères minimum.').max(128),
 });
 

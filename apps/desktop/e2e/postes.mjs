@@ -117,6 +117,51 @@ try {
   await b.fill('.page .search input', 'PC1');
   check('Utilisateurs : Actualiser relit aussi les produits', ...(await sees(b, 'Café renommé')));
 
+  // Afficher le mot de passe, identifiant en majuscules, historique et profil d'un caissier.
+  await nav(b, 'Utilisateurs');
+  await b.locator('.page-head .btn', { hasText: 'Nouvel utilisateur' }).click();
+  const form = b.locator('.modal');
+  await form.locator('label.field', { hasText: 'Identifiant' }).locator('input').fill('AMINE');
+  check('Nouvel utilisateur : identifiant en majuscules accepté à la saisie', (await form.locator('label.field', { hasText: 'Identifiant' }).locator('input').inputValue()) === 'AMINE');
+  await form.locator('label.field', { hasText: 'Nom' }).first().locator('input').fill('Amine');
+  await form.locator('.password-field input').fill('Secret-9');
+  await form.locator('.password-eye').click();
+  check('Nouvel utilisateur : mot de passe affiché', (await form.locator('.password-field input').getAttribute('type')) === 'text' && (await form.locator('.password-field input').inputValue()) === 'Secret-9');
+  await b.screenshot({ path: join(root, 'docs/captures/50-nouvel-utilisateur-mot-de-passe.png') });
+  await form.locator('.modal-foot .btn-primary').click();
+  await form.waitFor({ state: 'detached' });
+  await b.locator('.nav-user').click();
+  await b.locator('.btn-danger', { hasText: 'Se déconnecter' }).click();
+  await b.waitForSelector('text=Ouverture de session');
+  await b.fill('input[autocomplete=username]', 'amine');
+  const pw = b.locator('.password-field input');
+  await pw.fill('Secret-9');
+  await b.locator('.password-eye').click();
+  check('Connexion : mot de passe affiché puis masqué, curseur conservé', (await pw.getAttribute('type')) === 'text' && await pw.evaluate((e) => e === document.activeElement));
+  await b.screenshot({ path: join(root, 'docs/captures/51-connexion-mot-de-passe-affiche.png') });
+  await b.locator('.password-eye').click();
+  check('Connexion : mot de passe de nouveau masqué', (await pw.getAttribute('type')) === 'password');
+  await b.keyboard.press('Enter');
+  await b.waitForSelector('.product', { timeout: 20000 });
+  check('Compte « AMINE » : connexion aussi en minuscules', true);
+  const q = (await call(b, 'GET', '/products')).data.products.find((x) => x.sku !== 'PC1' && x.stock > 3 && !x.categories.some((c) => c.quantity > 0));
+  const own = await call(b, 'POST', '/sales', { idempotencyKey: crypto.randomUUID(), lines: [{ productId: q.id, quantity: 1 }], discount: { type: 'none' }, payment: { method: 'carte' }, expectedTotal: q.price });
+  await nav(b, 'Historique');
+  await b.waitForSelector('.table tbody tr .cell-title, .table tbody tr td.num, .table tbody tr td');
+  await b.waitForTimeout(1500);
+  const lines = await b.locator('.page .table tbody tr').allInnerTexts();
+  check('Historique du caissier : seulement sa vente, pas celles de l’administrateur', own.ok && lines.length === 1 && lines[0].includes('Amine'), JSON.stringify(lines));
+  await b.screenshot({ path: join(root, 'docs/captures/52-historique-caissier.png') });
+  await b.locator('.nav-user').click();
+  await b.locator('.menu-link', { hasText: 'Mon profil' }).click();
+  await b.waitForTimeout(800);
+  check('Profil du caissier : aucun champ de mot de passe', (await b.locator('.modal .password-field').count()) === 0 && !/Changer le mot de passe/.test(await b.locator('.modal').innerText()));
+  await b.screenshot({ path: join(root, 'docs/captures/53-profil-caissier.png') });
+  await b.locator('.modal-foot .btn').click();
+  await nav(a, 'Historique');
+  await a.waitForTimeout(1500);
+  check('Historique de l’administrateur : toutes les ventes', (await a.locator('.page .table tbody tr').count()) === 3);
+
   // Au repos : la base n'est pas sollicitée, presque rien n'est transféré.
   await a.waitForTimeout(6000);
   seen = []; bytes = 0;

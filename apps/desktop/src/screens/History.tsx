@@ -61,7 +61,7 @@ export function HistoryScreen() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><div className="eyebrow">Ventes</div><h1>Historique des ventes</h1><div className="sub">Consultation et réimpression des tickets</div></div>
+        <div><div className="eyebrow">Ventes</div><h1>Historique des ventes</h1><div className="sub">{s.user.role === 'admin' ? 'Toutes les ventes : consultation et réimpression des tickets' : 'Vos ventes : consultation et réimpression de vos tickets'}</div></div>
         <div className="actions">
           <label className="field" style={{ flexDirection: 'row', alignItems: 'center' }}><span>Du</span><input type="date" className="input" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="field" style={{ flexDirection: 'row', alignItems: 'center' }}><span>au</span><input type="date" className="input" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
