@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -27,6 +28,9 @@ const cwd = join(host, 'apps/api');
 const node = (file, args = [], extra = {}) => execFileSync(process.execPath, [file, ...args], { cwd, env: { ...env, ...extra } }).toString();
 let api, proxy, apiLog = '';
 const apps = [], dirs = [];
+const keys = generateKeyPairSync('ed25519');
+const updateKey = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+let files;
 try {
   node('dist/scripts/migrate.mjs');
   node('dist/scripts/seed.mjs');
@@ -50,7 +54,7 @@ try {
     const dir = mkdtempSync(join(tmpdir(), 'jm-poste-'));
     dirs.push(dir);
     writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiUrl: `http://localhost:${PROXY}` }));
-    const app = await electron.launch({ args: [`--user-data-dir=${dir}`, join(root, 'apps/desktop')], env: { ...process.env, JARMONIE_USER_DATA: dir } });
+    const app = await electron.launch({ args: [`--user-data-dir=${dir}`, join(root, 'apps/desktop')], env: { ...process.env, JARMONIE_USER_DATA: dir, JARMONIE_UPDATE_KEY: updateKey } });
     apps.push(app);
     return app.firstWindow();
   };
@@ -106,6 +110,65 @@ try {
   const left = (await admin.query(`SELECT stock FROM ${schema}.products WHERE sku = 'PC1'`)).rows[0].stock;
   check('Deux postes vendent 5 sur 7 en même temps : une seule vente acceptée', both.filter((r) => r.ok).length === 1 && left === 2, `reste ${left}`);
 
+  // Bouton « Mise à jour » : données relues, nouvelle version vérifiée puis téléchargée.
+  const shot = (w, n) => w.screenshot({ path: join(root, 'docs/captures', n) });
+  const button = b.locator('.page-head .btn', { hasText: 'Mise à jour' });
+  const modal = b.locator('.modal');
+  const install = modal.locator('.btn', { hasText: 'Installer maintenant' });
+  const close = async () => { await modal.locator('.modal-foot .btn').first().click(); await modal.waitFor({ state: 'detached' }); };
+  await button.click();
+  await modal.locator('text=Application à jour').waitFor();
+  await modal.locator('text=Données à jour').waitFor();
+  check('Mise à jour sans nouvelle version : données et application à jour', (await install.count()) === 0);
+  await shot(b, '49-mise-a-jour-a-jour.png');
+  await close();
+
+  const setup = randomBytes(3_000_000);
+  let served = setup;
+  files = http.createServer((_q, r) => { r.writeHead(200); r.end(served); }).listen(8796);
+  const publish = async (over = {}) => {
+    const r = { version: '9.1.0', url: 'http://localhost:8796/setup', size: setup.length, sha256: createHash('sha256').update(setup).digest('hex'), notes: 'Bouton de mise à jour\nCorrections' };
+    const signature = sign(null, Buffer.from(JSON.stringify([r.version, r.url, r.size, r.sha256, r.notes])), keys.privateKey).toString('base64');
+    await admin.query(`INSERT INTO ${schema}.settings (key, value) VALUES ('app_release', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify({ ...r, signature, ...over })]);
+  };
+  await publish({ url: 'http://localhost:8796/autre' });
+  await button.click();
+  await modal.locator('text=pas signée par le propriétaire').waitFor();
+  check('Version modifiée par un tiers : refusée', (await install.count()) === 0);
+  await close();
+
+  await publish();
+  await nav(b, 'Vente');
+  await b.locator('.product:not([disabled])').first().click();
+  await nav(b, 'Utilisateurs');
+  await b.locator('text=Mise à jour disponible').waitFor();
+  check('Nouvelle version : le bouton l’annonce tout seul', true);
+  await button.click();
+  await install.waitFor();
+  check('Vente en cours : installation bloquée', await install.isDisabled());
+  await close();
+  await nav(b, 'Vente');
+  await b.locator('[aria-label="Vider le panier"]').click();
+  await b.locator('.modal .btn-danger').click();
+  await nav(b, 'Utilisateurs');
+  await button.click();
+  await install.waitFor();
+  await shot(b, '50-mise-a-jour-disponible.png');
+  served = Buffer.concat([setup.subarray(0, -1), Buffer.from([setup.at(-1) ^ 1])]);
+  await install.click();
+  await modal.locator('text=rien n’a été installé').waitFor();
+  check('Fichier abîmé pendant le téléchargement : rien n’est installé', true);
+  served = setup.subarray(0, 1000);
+  await install.click();
+  await b.waitForTimeout(800);
+  check('Téléchargement incomplet : rien n’est installé', /incomplet|interrompu/.test(await modal.innerText()));
+  served = setup;
+  const ready = join(tmpdir(), 'jarmonie-mise-a-jour', 'JarMonie-Setup-9.1.0.exe');
+  await install.click();
+  await modal.locator('text=Installation en cours').waitFor();
+  check('Bonne version : téléchargée, vérifiée, prête à installer', existsSync(ready) && readFileSync(ready).equals(setup));
+  rmSync(join(tmpdir(), 'jarmonie-mise-a-jour'), { recursive: true, force: true });
+
   // Au repos : la base n'est pas sollicitée, presque rien n'est transféré.
   await a.waitForTimeout(6000);
   seen = []; bytes = 0;
@@ -117,6 +180,7 @@ try {
 } finally {
   for (const x of apps) await x.close().catch(() => undefined);
   proxy?.close();
+  files?.close();
   api?.kill();
   await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => undefined);
   await admin.end();

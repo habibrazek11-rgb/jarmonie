@@ -5,6 +5,7 @@ import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { RefreshButton } from '../components/RefreshButton';
+import { UpdateButton } from '../components/UpdateButton';
 import { call, errorMessage } from '../lib/api';
 
 type Filter = 'tous' | 'admin' | 'caissier' | 'inactifs';
@@ -90,6 +91,7 @@ export function UsersScreen() {
           <div className="sub">Comptes, rôles, mots de passe et sessions de connexion</div>
         </div>
         <div className="actions">
+          {!s.config.local && <UpdateButton onRefresh={load} />}
           <button className="btn btn-primary" onClick={() => setModal({ kind: 'form', user: null })}><Icon name="plus" size={18} />Nouvel utilisateur</button>
         </div>
       </div>

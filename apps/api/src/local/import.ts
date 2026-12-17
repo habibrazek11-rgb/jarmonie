@@ -31,6 +31,9 @@ export async function importBackup(pool: Pool, b: Backup, storage: PhotoStorage 
   // Historique d'envoi propre au poste : ses fichiers n'existent pas en ligne.
   tables.photo_uploads = b.tables.photo_uploads!.filter((r) => !String(r.url ?? '').startsWith(LOCAL_PHOTO_BASE) && r.url);
   tables.photo_deletions = [];
+  // La version publiée de l'application appartient au serveur, pas aux données du poste.
+  const { rows: release } = await pool.query(`SELECT * FROM settings WHERE key = 'app_release'`);
+  tables.settings = [...b.tables.settings!.filter((r) => r.key !== 'app_release'), ...release];
   await restoreBackup(pool, '', { ...b, tables, photos: new Map() });
   return { photos: online.size, photosSkipped: used.size - online.size };
 }

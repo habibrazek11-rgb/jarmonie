@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { hostname } from 'node:os';
 import { loadConfig, saveConfig, validateApiUrl, type LocalConfig } from './config';
 import { printCashReport, printTicket, listPrinters } from './print';
-import type { CashReport, Sale, ShopSettings } from '@jarmonie/shared';
+import type { AppRelease, CashReport, Sale, ShopSettings } from '@jarmonie/shared';
+import { download, isUpdate, runInstaller, trusted } from './update';
 
 /** Version autonome (Setup.exe livré) : base et API dans l'application, sans Internet. Fixé à la compilation. */
 declare const __LOCAL_MODE__: boolean;
@@ -294,6 +295,45 @@ app.whenReady().then(async () => {
     // Ferme la session côté serveur (le jeton devient inutilisable), puis l'oublie localement.
     if (token) await apiRequest('POST', '/auth/logout', {}).catch(() => undefined);
     token = null;
+  });
+  // Mise à jour de l'application : l'adresse du fichier vient du serveur et de sa signature, jamais du renderer.
+  const latestRelease = async (): Promise<{ ok: true; release: AppRelease | null } | { ok: false; error: string }> => {
+    const r = await apiRequest('GET', '/app/latest');
+    if (!r.ok) return r.status === 404 ? { ok: true, release: null } : { ok: false, error: r.error.message };
+    const release = (r.data as { release: AppRelease | null }).release;
+    if (!release || !isUpdate(release)) return { ok: true, release: null };
+    return trusted(release) ? { ok: true, release } : { ok: false, error: 'La nouvelle version n’est pas signée par le propriétaire : elle ne sera pas installée.' };
+  };
+  let updating = false;
+  ipcMain.handle('update:check', async () => {
+    const r = await latestRelease();
+    return r.ok ? { ok: true, release: r.release && { version: r.release.version, notes: r.release.notes, size: r.release.size } } : r;
+  });
+  ipcMain.handle('update:install', async (e) => {
+    if (updating) return { ok: false, error: 'Mise à jour déjà en cours.' };
+    if (localApi || (!app.isPackaged && !process.env.JARMONIE_UPDATE_KEY)) return { ok: false, error: 'La mise à jour s’installe depuis l’application installée avec Setup.exe.' };
+    updating = true;
+    try {
+      const r = await latestRelease();
+      if (!r.ok) return r;
+      if (!r.release) return { ok: false, error: 'L’application est déjà à jour.' };
+      const { size } = r.release;
+      let shown = -1;
+      const file = await download(r.release, (n) => {
+        const pct = Math.floor((n / size) * 100);
+        if (pct !== shown && !e.sender.isDestroyed()) e.sender.send('update:progress', (shown = pct));
+      });
+      if (app.isPackaged) {
+        await runInstaller(file);
+        if (token) await Promise.race([apiRequest('POST', '/auth/logout', {}).catch(() => undefined), new Promise((x) => setTimeout(x, 2_000))]);
+        setTimeout(() => app.quit(), 300);
+      }
+      return { ok: true, message: app.isPackaged ? undefined : file };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    } finally {
+      updating = false;
+    }
   });
   ipcMain.handle('printers:list', () => (win ? listPrinters(win) : []));
   ipcMain.handle('print:ticket', (_e, sale: Sale, shop: ShopSettings, reprint: boolean) =>

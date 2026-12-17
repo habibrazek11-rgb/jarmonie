@@ -161,6 +161,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   /** Rien de confidentiel : un simple repère, sans lecture de la base. */
   app.get('/sync', async () => ({ rev: currentRev() }));
 
+  // Dernière version de l'application publiée (npm run publish:update). Le poste vérifie lui-même signature et contenu.
+  app.get('/app/latest', { onRequest: auth }, async () => {
+    const { rows } = await pool.query(`SELECT value FROM settings WHERE key = 'app_release'`);
+    const { previousKey: _p, fileKey: _f, ...release } = rows[0]?.value ?? {};
+    return { release: release.version ? release : null };
+  });
+
   // ---------- Authentification ----------
   /** Tout ce que le premier écran affiche, lu en une fois. */
   const loadStart = async (user: User): Promise<LoginStart> => {

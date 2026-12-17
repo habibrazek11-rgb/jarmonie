@@ -1,10 +1,11 @@
 {
   "name": "@jarmonie/desktop",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.1.0",
   "productName": "Jar'Monie Caisse",
   "description": "Caisse électronique Jar'Monie",
   "author": "Jar'Monie",
+  "serverUrl": "https://jarmonie-api.onrender.com",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "node scripts/dev.mjs",
