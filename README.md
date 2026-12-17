@@ -73,7 +73,17 @@ cd apps/api && node dist/scripts/migrate.mjs && node dist/src/server.mjs
 
 Vérification : `GET https://<api>/health` renvoie `{"ok":true}`. Choisissez une région proche de la base Neon (us-east-2 pour la base actuelle) afin de limiter la latence des encaissements.
 
+**Render** : `render.yaml` décrit le service (New → Blueprint → dépôt GitHub). Render demande `DATABASE_URL` et `UPLOADTHING_TOKEN`, génère `JWT_SECRET`, applique les migrations et démarre. Offre gratuite : le service s'endort après 15 min sans visite (réveil d'environ une minute, annoncé sur la page de connexion).
+
+**Plusieurs postes** : tous lisent et écrivent la même base par l'API. Chaque poste demande `GET /sync` toutes les 4 s (un repère gardé en mémoire, sans lecture de la base) et ne relit les données que si un poste a enregistré quelque chose. Une seule instance de l'API doit donc tourner.
+
+**Reprendre les données d'un poste autonome** : menu de session → *Sauvegarde* sur le poste, puis `npm run db:import -- fichier.jmsauv` (aperçu) et `npm run db:import -- fichier.jmsauv --remplacer`. Toutes les données en ligne sont remplacées, après copie dans `backups/`.
+
 ## 4. Générer l'installateur Windows
+
+Deux versions :
+- **en ligne, données partagées entre les postes** (livrée depuis la 2.0.0) : `JARMONIE_API_URL=https://… npm run dist:online`. Sans cette variable, l'adresse est demandée à la première ouverture ;
+- **autonome, un seul poste** : `npm run dist:win`, décrite ci-dessous.
 
 `Setup.exe` est une **version autonome** : base PostgreSQL embarquée (PGlite), API et photos sont dans l'application. Le poste du client n'a besoin ni d'Internet, ni de serveur, ni de Node.js.
 
@@ -207,6 +217,7 @@ npm run test:e2e         # application compilée pilotée par Playwright : ouver
                          # déconnexion serveur, catégories, sortie d'espèces, clôture et rapport Z, revenus,
                          # pagination 4 par ligne, panier conservé entre les écrans, saisie rapide prix/stock, utilisateurs,
                          # lecteur simulé (zéros initiaux, inconnu, Tab, sans suffixe, AZERTY), saisie manuelle, photos
+node apps/desktop/e2e/postes.mjs   # deux postes sur le même serveur (après build:api et build:desktop)
 npm run check:contrast   # contrastes WCAG des couleurs du thème
 ```
 Les tests d'intégration et de bout en bout créent un schéma `jm_test_*` ou `jm_e2e_*` temporaire, puis le suppriment.
