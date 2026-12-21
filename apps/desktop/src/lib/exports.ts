@@ -1,6 +1,6 @@
 import {
-  can, categoryLevel, formatAmount, formatMinutes, GRANTS, itemsIn, LEAVE_KINDS, LEAVE_LABELS, qtyInput, ROLE_LABELS, stockLevel,
-  type AuthSession, type CashReport, type CashSession, type Category, type Employee, type Leave, type MonthRow, type Product, type RevenueReport,
+  can, categoryLevel, CHANNEL_LABELS, formatAmount, formatMinutes, GRANTS, itemsIn, LEAVE_KINDS, LEAVE_LABELS, qtyInput, pointsOf, ROLE_LABELS, stockLevel,
+  type AuthSession, type CashReport, type CashSession, type Category, type ClubCustomer, type Employee, type Leave, type MonthRow, type Product, type RevenueReport,
   type StockMovement, type TimeEntry, type UserSummary,
 } from '@jarmonie/shared';
 import { call } from './api';
@@ -81,12 +81,12 @@ export async function stockReport(o: { products: Product[] | null; categories: C
   };
 }
 
-interface SaleRow { id: number; ticketNumber: string; createdAt: string; total: number; paymentMethod: 'especes' | 'carte'; cashierName: string; items: number }
+interface SaleRow { id: number; ticketNumber: string; createdAt: string; total: number; refunded: number; paymentMethod: 'especes' | 'carte'; cashierName: string; items: number }
 
 export async function salesReport(from: string, to: string, q: string): Promise<ReportDoc> {
   const PAGE = 200;
   const sales: SaleRow[] = [];
-  let summary = { count: 0, total: 0, cash: 0, card: 0 };
+  let summary = { count: 0, total: 0, cash: 0, card: 0, refunded: 0 };
   for (;;) {
     const params = new URLSearchParams({ limit: String(PAGE) });
     if (from) params.set('from', from);
@@ -100,11 +100,11 @@ export async function salesReport(from: string, to: string, q: string): Promise<
   }
   return {
     title: 'Historique des ventes', file: 'ventes', subtitle: [period(from, to), filters(null, q)].filter(Boolean).join(' · '),
-    facts: [['Chiffre d’affaires', formatAmount(summary.total)], ['Ventes', String(summary.count)], ['Espèces', formatAmount(summary.cash)], ['Carte', formatAmount(summary.card)]],
+    facts: [['Chiffre d’affaires', formatAmount(summary.total)], ['Ventes', String(summary.count)], ['Espèces', formatAmount(summary.cash)], ['Carte', formatAmount(summary.card)], ['Retours', formatAmount(summary.refunded)]],
     sections: [{
       title: 'Ventes',
-      columns: [text('Ticket'), text('Date'), text('Caissier'), text('Paiement'), number('Articles', true), amount('Total TND')],
-      rows: sales.map((x) => [x.ticketNumber, at(x.createdAt), x.cashierName, x.paymentMethod === 'especes' ? 'Espèces' : 'Carte', x.items, x.total]),
+      columns: [text('Ticket'), text('Date'), text('Caissier'), text('Paiement'), number('Articles', true), amount('Total TND'), amount('Retours TND')],
+      rows: sales.map((x) => [x.ticketNumber, at(x.createdAt), x.cashierName, x.paymentMethod === 'especes' ? 'Espèces' : 'Carte', x.items, x.total, x.refunded || null]),
     }],
   };
 }
@@ -117,6 +117,7 @@ export function revenueDoc(r: RevenueReport): ReportDoc {
       ['Chiffre d’affaires', formatAmount(r.summary.total)], ['Ventes', String(r.summary.count)], ['Panier moyen', formatAmount(r.summary.averageBasket)], ['Articles vendus', String(r.summary.items)],
       ['Espèces', formatAmount(r.summary.cash)], ['Carte', formatAmount(r.summary.card)], ['Remises', formatAmount(r.summary.discounts)], ['Période précédente', formatAmount(r.previous.total)],
       ['Entrées d’espèces', formatAmount(r.cashMovements.in)], ['Sorties d’espèces', formatAmount(r.cashMovements.out)],
+      ['Retours remboursés', formatAmount(r.summary.refunds)], ['Chiffre d’affaires net', formatAmount(r.summary.total - r.summary.refunds)],
     ],
     sections: [
       { title: 'Par jour', columns: [text('Jour'), number('Ventes', true), amount('Espèces'), amount('Carte'), amount('Total TND')], rows: r.daily.map((d) => [day(d.day), d.count, d.cash, d.card, d.total]) },
@@ -140,7 +141,7 @@ export async function cashDoc(): Promise<ReportDoc> {
     title: 'Caisse', file: 'caisse', landscape: true,
     subtitle: x ? `Caisse ouverte le ${at(x.openedAt)} par ${x.openedBy}` : 'Caisse fermée',
     facts: x && [['Fond de caisse', formatAmount(x.openingFloat)], ['Ventes', formatAmount(x.salesTotal)], ['Espèces', formatAmount(x.cashSales)], ['Carte', formatAmount(x.cardSales)],
-      ['Entrées', formatAmount(x.cashIn)], ['Sorties', formatAmount(x.cashOut)], ['Attendu en caisse', formatAmount(x.expectedCash)]],
+      ['Entrées', formatAmount(x.cashIn)], ['Sorties', formatAmount(x.cashOut)], ['Retours', formatAmount(x.cashRefunds + x.cardRefunds)], ['Attendu en caisse', formatAmount(x.expectedCash)]],
     sections: [
       ...(report ? [
         {
@@ -152,8 +153,8 @@ export async function cashDoc(): Promise<ReportDoc> {
       ] : []),
       {
         title: 'Sessions de caisse', note: sessions.length === SESSIONS_MAX ? `Les ${SESSIONS_MAX} sessions les plus récentes.` : undefined,
-        columns: [number('N°'), text('Ouverture'), text('Ouverte par'), text('Clôture'), text('Clôturée par'), amount('Fond', false), number('Ventes', true), amount('Espèces'), amount('Carte'), amount('Total TND'), amount('Attendu', false), amount('Compté', false), amount('Écart')],
-        rows: sessions.map((c) => [c.id, at(c.openedAt), c.openedBy, at(c.closedAt) ?? 'En cours', c.closedBy, c.openingFloat, c.salesCount, c.cashSales, c.cardSales, c.salesTotal, c.expectedCash, c.countedCash, c.difference]),
+        columns: [number('N°'), text('Ouverture'), text('Ouverte par'), text('Clôture'), text('Clôturée par'), amount('Fond', false), number('Ventes', true), amount('Espèces'), amount('Carte'), amount('Total TND'), amount('Retours'), amount('Attendu', false), amount('Compté', false), amount('Écart')],
+        rows: sessions.map((c) => [c.id, at(c.openedAt), c.openedBy, at(c.closedAt) ?? 'En cours', c.closedBy, c.openingFloat, c.salesCount, c.cashSales, c.cardSales, c.salesTotal, c.cashRefunds + c.cardRefunds, c.expectedCash, c.countedCash, c.difference]),
       },
     ],
   };
@@ -184,6 +185,27 @@ export function staffDoc(o: { monthLabel: string; employees: Employee[]; rows: M
         rows: o.employees.map((e) => [e.name, e.position, e.phone, day(e.hiredOn), e.username, pay(e), e.payRate, e.active ? 'Présent' : 'Parti', e.note]),
       },
     ],
+  };
+}
+
+/** Clients du Club : réservé au responsable (le serveur refuse les autres comptes). */
+export async function customersDoc(q: string, only: string, filterLabel: string | null): Promise<ReportDoc> {
+  const PAGE = 200;
+  const list: ClubCustomer[] = [];
+  for (;;) {
+    const r = await call<{ customers: ClubCustomer[]; total: number }>('POST', '/club/search', { q, only, sort: 'prenom', limit: PAGE, offset: list.length });
+    list.push(...r.customers);
+    if (r.customers.length < PAGE) break;
+  }
+  return {
+    title: 'Clients du Club', file: 'club-clients', landscape: true, subtitle: filters(filterLabel, q), facts: [['Clients', String(list.length)], ['Acceptent des messages', String(list.filter((c) => c.channels.length).length)]],
+    sections: [{
+      title: 'Liste des clients',
+      columns: [text('Prénom'), code('Téléphone'), text('Email'), text('Ville ou quartier'), text('Anniversaire'), amount('Achats nets TND'), number('Visites', true), text('Dernière visite'), number('Points'), number('Récompenses reçues', true), text('Messages acceptés')],
+      rows: list.map((c) => [c.firstName, c.phone, c.email, c.area, c.birthDay ? `${String(c.birthDay).padStart(2, '0')}/${String(c.birthMonth).padStart(2, '0')}` : null, c.net, c.visits, at(c.lastVisitAt),
+        Math.max(0, pointsOf(c.balance)), c.rewardsUsed, c.channels.map((k) => CHANNEL_LABELS[k]).join(', ') || 'Aucun']),
+      note: 'Écrivez uniquement aux clients qui ont accepté, et par le canal qu’ils ont choisi.',
+    }],
   };
 }
 

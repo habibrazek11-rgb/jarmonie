@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell } from 'electron';
 import { join } from 'node:path';
 import { hostname } from 'node:os';
 import { loadConfig, saveConfig, validateApiUrl, type LocalConfig } from './config';
@@ -304,6 +304,18 @@ app.whenReady().then(async () => {
   ipcMain.handle('print:cashReport', (_e, report: CashReport, shop: ShopSettings) =>
     printCashReport(report, shop, { deviceName: config.printerName, silent: config.silentPrint, logo: config.printLogo }),
   );
+
+  // Seuls les liens de message du Club sont ouverts, jamais une adresse quelconque.
+  ipcMain.handle('messages:open', async (_e, link: unknown): Promise<LocalResult> => {
+    if (typeof link !== 'string' || link.length > 16_000 || !/^(https:\/\/wa\.me\/\d{8,15}\?text=|sms:\+\d{8,15}\?body=|mailto:[^\s?]+@[^\s?]+\?subject=)\S*$/.test(link)) return { ok: false, error: 'Lien de message invalide.' };
+    try {
+      await shell.openExternal(link);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Aucune application de ce PC ne peut ouvrir ce message. Copiez-le puis envoyez-le depuis votre téléphone.' };
+    }
+  });
+  ipcMain.handle('messages:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 5000)));
 
   ipcMain.handle('report:save', (_e, doc: ReportDoc, format: ReportFormat, shop: ShopSettings, madeBy: string) => exportReport(win!, doc, format, shop, madeBy));
 

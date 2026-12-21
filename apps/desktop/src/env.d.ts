@@ -53,6 +53,8 @@ declare global {
       report: {
         save(doc: import('./lib/report').ReportDoc, format: import('./lib/report').ReportFormat, shop: ShopSettings, madeBy: string): Promise<LocalResult>;
       };
+      /** Ouvre un message prérempli dans WhatsApp, le SMS ou l'email de Windows, ou copie un texte. Rien n'est envoyé sans l'utilisateur. */
+      messages: { open(link: string): Promise<LocalResult>; copy(text: string): Promise<void> };
       printer: {
         list(): Promise<{ name: string; displayName: string; isDefault: boolean }[]>;
         printTicket(sale: Sale, shop: ShopSettings, reprint: boolean): Promise<{ ok: boolean; error?: string }>;

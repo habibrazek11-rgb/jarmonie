@@ -95,6 +95,7 @@ export function RevenueScreen() {
                   {delta === null ? 'Pas de comparaison possible'
                     : <><Icon name={delta >= 0 ? 'trendUp' : 'trendDown'} size={14} />{delta >= 0 ? '+' : ''}{delta.toLocaleString('fr-FR')} % vs période précédente</>}
                 </div>
+                {r.summary.refundsCount > 0 && <div className="delta money">{r.summary.refundsCount} retour{r.summary.refundsCount > 1 ? 's' : ''} −{formatAmount(r.summary.refunds)} · net {formatAmount(r.summary.total - r.summary.refunds)}</div>}
               </div>
               <div className="card stat"><div className="k"><Icon name="receipt" size={14} />Ventes</div><div className="v num">{r.summary.count}</div>
                 <div className="delta muted">{r.previous.count} la période précédente</div></div>

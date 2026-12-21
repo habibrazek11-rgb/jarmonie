@@ -166,6 +166,7 @@ function OpenView({ report }: { report: CashReport }) {
           <div><div className="k"><Icon name="card" size={14} />Carte</div><div className="v money">{formatAmount(c.cardSales)}</div></div>
           <div><div className="k"><Icon name="arrowDown" size={14} />Entrées</div><div className="v money">+{formatAmount(c.cashIn)}</div></div>
           <div><div className="k"><Icon name="arrowUp" size={14} />Sorties</div><div className="v money">−{formatAmount(c.cashOut)}</div></div>
+          {c.refundsCount > 0 && <div style={{ gridColumn: '1 / -1' }}><div className="k"><Icon name="undo" size={14} />Retours ({c.refundsCount})</div><div className="v money">−{formatAmount(c.cashRefunds + c.cardRefunds)} <span className="muted" style={{ fontSize: '.85rem' }}>dont espèces {formatAmount(c.cashRefunds)}</span></div></div>}
           <div style={{ gridColumn: '1 / -1' }}>
             <div className="flow" role="img" aria-label={`Composition des espèces : ${parts.map((p) => `${p.label} ${formatAmount(p.value)}`).join(', ')}`}>
               {sum > 0 && parts.filter((p) => p.value > 0).map((p) => <span key={p.label} style={{ flex: p.value, background: p.color }} title={`${p.label} : ${formatAmount(p.value)} TND`} />)}
@@ -173,6 +174,7 @@ function OpenView({ report }: { report: CashReport }) {
             <div className="legend" style={{ marginTop: 6 }}>
               {parts.map((p) => <span key={p.label}><i style={{ background: p.color }} />{p.label}</span>)}
               {c.cashOut > 0 && <span>− sorties {formatAmount(c.cashOut)}</span>}
+              {c.cashRefunds > 0 && <span>− retours {formatAmount(c.cashRefunds)}</span>}
             </div>
           </div>
         </div>

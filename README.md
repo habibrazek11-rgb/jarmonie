@@ -115,13 +115,14 @@ Particularités de construction :
 | Lecteur de codes-barres | Ajout direct au panier (rafale de caractères terminée par Entrée, Tab ou un court silence, détectée même hors du champ de recherche) |
 | `F4` | Saisir un code-barres au clavier (étiquette illisible) |
 | `F3` / `Ctrl+F` | Rechercher (nom, référence, code-barres) — `Entrée` ajoute le résultat exact ou unique |
+| `F6` | Client du Club Jar'Monie (recherche par téléphone) |
 | `F9` | Remise (pourcentage ou montant) |
 | `F12` / `Ctrl+Entrée` | Encaisser |
 | `F1` / `F2` | Espèces / Carte dans la fenêtre d'encaissement |
 | `F8` / `Ctrl+P` | Imprimer le ticket — `N` : nouvelle vente |
 | `Ctrl+Suppr` | Vider le panier |
 | `Page préc.` / `Page suiv.` | Page précédente / suivante de la grille de vente |
-| `Alt+1…9` | Vente, Caisse, Historique, Revenus, Produits, Catégories, Stocks, Personnel, Utilisateurs (selon les droits) |
+| `Alt+1…9`, `Alt+0` | Vente, Caisse, Historique, Revenus, Club, Produits, Catégories, Stocks, Personnel, Utilisateurs (selon les droits) |
 
 **Télécharger** (administrateur, tous les écrans sauf Vente) : PDF ou CSV pour Excel, avec le filtre et la période affichés. Mouvements de stock : les 500 plus récents ; sessions de caisse : les 200 plus récentes.
 
@@ -150,6 +151,20 @@ Particularités de construction :
 **Catégories** (administrateur) : création, renommage, teinte prise dans la charte (olive, doré, sauge, sable, anthracite), ordre d'affichage des filtres de vente, masquage à la vente, suppression d'une catégorie vide. La teinte colore la puce de filtre et le liseré des cartes produit.
 
 **Catalogue initial** : les 56 références et codes-barres Code 128 (84001001 à 84001056) de « JarMonie_codes_barres_56_produits » sont importés **sans prix ni stock**. `npm run db:seed` ajoute les manquants sans rien écraser, puis vérifie que les 56 codes-barres du PDF sont bien en base. Ils restent invendables (« Prix à définir », « Rupture ») jusqu'à la saisie d'un prix et d'un stock. **Saisie rapide** : un administrateur qui touche un de ces produits dans l'écran de vente ouvre une fenêtre « prix de vente + quantité reçue » ; à l'enregistrement, le prix est mis à jour, la quantité est tracée comme réapprovisionnement dans **Stocks**, et le produit est ajouté au panier. Un caissier voit seulement le message « prix à définir par un administrateur ». Les prix et stocks se gèrent aussi dans **Produits** et **Stocks → Mouvement**.
+
+**Club Jar'Monie** (fidélité, facultatif : on peut toujours vendre sans fiche) :
+- *À la caisse* : bouton **Client du Club** (`F6`), recherche par numéro exact, inscription avec prénom et téléphone ; ville, anniversaire (jour et mois, sans année) et email sont facultatifs, l'adresse complète ne sert qu'à une livraison. La fiche montre achats nets, points, visites, dernière visite et récompenses.
+- *Points* : 1 DT net payé = 1 point ; 100 points = 3 DT de remise à l'encaissement (réglable). Pas de cumul avec une autre remise. Un cadeau reçu retire aussi les points qui l'ont fait gagner (300 DT = 300 points, sans passer sous zéro). Un retour reprend les points gagnés et rend ceux qui avaient été utilisés si tout le ticket est retourné.
+- *À faire* : première page du menu **Club**. Une ligne et un bouton par chose à faire (cadeau à choisir, anniversaire, message à envoyer), et le principe du Club en trois étapes.
+- *Cadeaux* : par défaut 300 DT nets sur 90 jours, une fois par client (**Réglages**). La caisse signale le client une seule fois ; le responsable choisit le cadeau (remise en dinars, produit offert ou remise en %) ; suivi Cadeau à choisir → À annoncer au client → Client prévenu → Donné, ou Annulé. Un produit offert n'est pas déduit du stock.
+- *Accords* : WhatsApp, SMS et email sont séparés de l'inscription et décochés par défaut. Chaque accord ou retrait est conservé avec sa date, son texte et l'utilisateur. La désinscription (caisse ou fiche) retire aussitôt le client des messages prévus, sans toucher à ses points ni à ses récompenses.
+- *Messages*, en trois étapes : écrire (texte déjà proposé, aperçu, date), choisir les clients (un par un ou « Choisir tout »), envoyer à tous d'un seul clic. Rien ne part avant la date. Pour un anniversaire, « Souhaiter » envoie le message tout de suite.
+- *Envoi en un clic* : rien à activer dans l'application. Deux comptes sont reliés une fois sur le serveur (variables d'environnement) : `GMAIL_SCRIPT_URL` (adresse secrète du petit script Google [docs/gmail-envoi.gs](docs/gmail-envoi.gs), installé dans le compte Gmail de la boutique : 100 emails par jour), `BREVO_API_KEY` et `BREVO_SMS_SENDER` (SMS par Brevo, payants : crédits prépayés et nom d'expéditeur enregistré, 3 à 11 lettres ou chiffres). Le SMS reste désactivé tant que les deux ne sont pas valides ; il n'accepte que les numéros tunisiens (+216). Type `marketing` pour les offres et les vœux d'anniversaire, `transactional` pour l'essai (et pour toute confirmation ou alerte ajoutée plus tard : l'application n'en envoie pas aujourd'hui). WhatsApp n'a pas d'envoi automatique gratuit et autorisé : le message s'ouvre prérempli, l'utilisateur appuie sur Envoyer, et le client suivant s'ouvre tout seul. Un client qui accepte aussi le SMS ou l'email est contacté par ce canal, en un clic. Application locale sans serveur : tous les canaux s'ouvrent préremplis.
+- *Sécurité des envois* : un message est réservé avant d'être confié au service, donc jamais envoyé deux fois. Refusé : « Pas envoyé », avec la raison, et peut être renvoyé. Sans réponse : « À vérifier », renvoyé seulement après confirmation. « Envoyé » veut dire accepté par le service, pas lu par le client. La livraison d'un SMS se vérifie dans Brevo, journal des SMS transactionnels. La demande « ne plus recevoir » d'un client se note dans sa fiche.
+- *Notifications* : la cloche regroupe le Club (cadeau à choisir, anniversaire, message à envoyer ou refusé) et les stocks. Un message s'affiche à la connexion et à chaque nouveauté.
+- *Accès* : liste complète, exports, messages et réglages réservés à l'administrateur.
+
+**Retours** : dans **Historique**, « Enregistrer un retour » (administrateur, ou caissier avec l'autorisation *Enregistrer un retour*, sur ses propres tickets). Articles et quantités au choix, remise en stock facultative, remboursement en espèces ou carte ; la remise du ticket est répartie en proportion. Les retours sont déduits de la caisse, du rapport Z, des revenus nets et du cumul du Club.
 
 **Ticket de réduction** : quand le client présente son ticket, le bouton « Ticket de réduction −10 % » de la fenêtre d'encaissement applique la remise. Elle remplace une remise déjà saisie (pas de cumul) et figure sur le ticket imprimé. Taux réglable dans **Boutique et ticket** (0 : bouton masqué), contrôlé par le serveur et indépendant du plafond caissier.
 
@@ -220,6 +235,7 @@ npm run test:e2e         # application compilée pilotée par Playwright : ouver
                          # pagination 4 par ligne, panier conservé entre les écrans, saisie rapide prix/stock, utilisateurs,
                          # lecteur simulé (zéros initiaux, inconnu, Tab, sans suffixe, AZERTY), saisie manuelle, photos
 node apps/desktop/e2e/postes.mjs   # deux postes sur le même serveur (après build:api et build:desktop)
+node apps/desktop/e2e/club.mjs     # Club et retours, responsable et caissier (après build:api et build:desktop)
 npm run check:contrast   # contrastes WCAG des couleurs du thème
 ```
 Les tests d'intégration et de bout en bout créent un schéma `jm_test_*` ou `jm_e2e_*` temporaire, puis le suppriment.

@@ -159,8 +159,11 @@ try {
   await b.screenshot({ path: join(root, 'docs/captures/53-profil-caissier.png') });
   await b.locator('.modal-foot .btn').click();
   await nav(a, 'Historique');
-  await a.waitForTimeout(1500);
-  check('Historique de l’administrateur : toutes les ventes', (await a.locator('.page .table tbody tr').count()) === 3);
+  const rows = async () => a.locator('.page .table tbody tr').count();
+  const asked = Date.now();
+  while ((await rows()) !== 3 && Date.now() - asked < 10000) await a.waitForTimeout(200);
+  check('Historique de l’administrateur : toutes les ventes', (await rows()) === 3, `${await rows()} lignes`);
+  console.log(`  (affiché en ${Date.now() - asked} ms)`);
 
   // Télécharger : PDF et CSV de chaque écran de l'administrateur. JM_EXPORTS=dossier pour garder les fichiers.
   const out = process.env.JM_EXPORTS ?? mkdtempSync(join(tmpdir(), 'jm-exports-'));

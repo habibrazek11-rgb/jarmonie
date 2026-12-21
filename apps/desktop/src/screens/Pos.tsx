@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  categoryUse, computeTotals, formatAmount, formatQty, formatTND, itemsFromCategory, itemsIn, itemsPossible, smallUnit,
-  type Discount, type InsufficientStockDetail, type Product, type Sale, type ShopSettings,
+  categoryUse, computeTotals, formatAmount, formatDT, formatQty, formatTND, itemsFromCategory, itemsIn, itemsPossible, pointsBlocks, pointsOf, smallUnit,
+  type ClubLookup, type Discount, type InsufficientStockDetail, type Product, type Sale, type ShopSettings,
 } from '@jarmonie/shared';
 import { useSession, type CartLine } from '../session';
 import { useToast } from '../components/Toasts';
@@ -19,6 +19,7 @@ import { pending, type PendingCheckout } from '../lib/pending';
 import { CheckoutModal } from './Checkout';
 import { ReceiptModal } from './Receipt';
 import { DiscountModal } from './DiscountModal';
+import { CustomerDialog, rewardText } from '../components/CustomerDialog';
 
 /** « Café 36 g · Lait 300 ml » : quantités retirées des catégories. */
 const uses = (p: Product, qty: number) => p.categories.filter((c) => c.quantity > 0).map((c) => `${c.name} ${formatQty(c.quantity * qty, smallUnit(c.unit))}`).join(' · ');
@@ -29,12 +30,7 @@ export function PosScreen() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<number | null>(null);
   // Le panier appartient à la session : il reste intact quand on change d'écran.
-  const { cart, setCart, setDiscount } = s;
-  // Le taux du ticket de réduction suit toujours le réglage de la boutique.
-  const discount = useMemo<Discount>(
-    () => (s.discount.type === 'coupon' ? { type: 'coupon', value: s.settings.couponPercent } : s.discount),
-    [s.discount, s.settings.couponPercent],
-  );
+  const { cart, setCart, setDiscount, customer } = s;
   const [flashId, setFlashId] = useState<number | null>(null);
   const [warnings, setWarnings] = useState<Record<number, string>>({});
   const [modal, setModal] = useState<
@@ -45,6 +41,7 @@ export function PosScreen() {
     | { kind: 'receipt'; sale: Sale; recovered?: boolean }
     | { kind: 'quick'; product: Product; addAfter: boolean }
     | { kind: 'manual' }
+    | { kind: 'customer' }
   >({ kind: 'none' });
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(8);
@@ -118,6 +115,21 @@ export function PosScreen() {
   const shortage = (p: Product, { max, category }: ReturnType<typeof limitOf>) => (category
     ? `Stock de « ${category.name} » insuffisant pour ${p.name}${max > 0 ? ` : ${max} possible${max > 1 ? 's' : ''}` : ''}.`
     : max <= 0 ? `Stock insuffisant : ${p.name} est en rupture.` : `Stock insuffisant : ${max} ${p.name} disponible${max > 1 ? 's' : ''}.`);
+  const subtotal = lines.reduce((n, l) => n + l.product.price * l.qty, 0);
+  // Remise réellement applicable : taux du ticket de réduction, solde de points et récompense suivent toujours leur dernier état.
+  const discount = useMemo<Discount>(() => {
+    const d = s.discount;
+    if (d.type === 'coupon') return { type: 'coupon', value: s.settings.couponPercent };
+    if (d.type === 'points') {
+      const value = customer ? Math.min(d.value, pointsBlocks(customer.customer.balance, customer.settings, subtotal) * customer.settings.pointsValue) : 0;
+      return value > 0 ? { type: 'points', value } : { type: 'none' };
+    }
+    if (d.type === 'reward') {
+      const r = customer?.rewards.find((x) => x.id === d.rewardId && (x.status === 'validee' || x.status === 'proposee'));
+      return r && r.kind !== 'cadeau' ? { type: 'reward', rewardId: r.id, mode: r.kind!, value: r.value! } : { type: 'none' };
+    }
+    return d;
+  }, [s.discount, s.settings.couponPercent, customer, subtotal]);
   const totals = useMemo(() => {
     try {
       return computeTotals(lines.map((l) => ({ unitPrice: l.product.price, quantity: l.qty })), discount);
@@ -208,16 +220,22 @@ export function PosScreen() {
     document.addEventListener('focusout', later);
     return () => { document.removeEventListener('focusin', update); document.removeEventListener('focusout', later); };
   }, []);
-  const focusScan = () => { searchRef.current?.focus(); };
-  useEffect(() => { if (modal.kind === 'none') setTimeout(focusScan, 0); }, [modal.kind]);
+  // Une fenêtre ouverte entre-temps (F6…) garde le curseur.
+  const focusScan = () => { if (!document.querySelector('.modal')) searchRef.current?.focus(); };
+  useEffect(() => {
+    if (modal.kind !== 'none') return;
+    const t = setTimeout(focusScan, 0);
+    return () => clearTimeout(t);
+  }, [modal.kind]);
 
   const clearSale = () => {
     setCart([]);
     setDiscount({ type: 'none' });
+    s.setCustomer(null);
     setWarnings({});
     setQuery('');
     setModal({ kind: 'none' });
-    setTimeout(() => searchRef.current?.focus(), 0);
+    setTimeout(focusScan, 0);
   };
 
   const openCheckout = useCallback(() => {
@@ -235,6 +253,7 @@ export function PosScreen() {
       if (modal.kind !== 'none') return;
       if (e.key === 'F3' || (e.ctrlKey && e.key.toLowerCase() === 'f')) { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       else if (e.key === 'F4') { e.preventDefault(); setModal({ kind: 'manual' }); }
+      else if (e.key === 'F6') { e.preventDefault(); setModal({ kind: 'customer' }); }
       else if (e.key === 'F9') { e.preventDefault(); if (lines.length) setModal({ kind: 'discount' }); }
       else if (e.key === 'F12' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); openCheckout(); }
       else if (e.ctrlKey && e.key === 'Delete') { e.preventDefault(); if (lines.length) setModal({ kind: 'clear' }); }
@@ -270,6 +289,7 @@ export function PosScreen() {
     toast('error', e.message);
     // Taux du ticket de réduction modifié sur un autre poste.
     if (e.code === 'DISCOUNT_NOT_ALLOWED') void call<{ settings: ShopSettings }>('GET', '/settings').then((r) => s.setSettings(r.settings)).catch(() => undefined);
+    if (e.code === 'DISCOUNT_NOT_ALLOWED' || e.code === 'NOT_FOUND') void s.refreshCustomer();
     if (e.code === 'CASH_CLOSED') void s.reloadCash();
     if (['INSUFFICIENT_STOCK', 'TOTAL_MISMATCH', 'PRODUCT_UNAVAILABLE'].includes(e.code)) void s.reloadCatalog();
   };
@@ -277,6 +297,7 @@ export function PosScreen() {
   const restoreFromPending = (p: PendingCheckout) => {
     setCart(p.request.lines.map((l) => ({ productId: l.productId, qty: l.quantity })));
     setDiscount(p.request.discount);
+    if (p.customerPhone) void call<{ found: ClubLookup | null }>('POST', '/club/lookup', { phone: p.customerPhone }).then((r) => s.setCustomer(r.found)).catch(() => undefined);
     setModal({ kind: 'none' });
   };
 
@@ -375,6 +396,7 @@ export function PosScreen() {
             <button className="btn btn-primary" onClick={() => s.go('caisse')}><Icon name="unlock" size={18} />Ouvrir la caisse</button>
           </div>
         )}
+        <ClubBar customer={customer} onOpen={() => setModal({ kind: 'customer' })} onClear={() => s.setCustomer(null)} />
         <div className="cart-lines">
           {!lines.length && (
             <div className="empty">
@@ -407,7 +429,7 @@ export function PosScreen() {
           <div className="sum-row"><span>Sous-total</span><span className="money">{formatAmount(totals.subtotal)}</span></div>
           {totals.discount > 0 && (
             <div className="sum-row discount">
-              <span>{discount.type === 'percent' ? `Remise ${discount.value} %` : discount.type === 'coupon' ? `Ticket de réduction ${discount.value} %` : 'Remise'}</span>
+              <span>{discount.type === 'percent' ? `Remise ${discount.value} %` : discount.type === 'coupon' ? `Ticket de réduction ${discount.value} %` : discount.type === 'points' ? 'Points du Club' : discount.type === 'reward' ? 'Cadeau du Club' : 'Remise'}</span>
               <span className="money">−{formatAmount(totals.discount)}</span>
             </div>
           )}
@@ -470,8 +492,29 @@ export function PosScreen() {
             }
           }} />
       )}
+      {modal.kind === 'customer' && <CustomerDialog onClose={() => setModal({ kind: 'none' })} />}
       {modal.kind === 'manual' && <ManualCode onClose={() => setModal({ kind: 'none' })} onSubmit={(code) => handleCode(code, { quiet: true })} />}
       {modal.kind === 'receipt' && <ReceiptModal sale={modal.sale} recovered={modal.recovered} onNewSale={clearSale} />}
+    </div>
+  );
+}
+
+/** Client du Club dans la vente en cours. Facultatif : on peut toujours vendre sans fiche. */
+function ClubBar({ customer, onOpen, onClear }: { customer: ClubLookup | null; onOpen: () => void; onClear: () => void }) {
+  if (!customer) {
+    return <button className="club-bar" onClick={onOpen} title="Client du Club (F6)"><Icon name="heart" size={20} /><span><strong>Client du Club</strong><small>Demandez son numéro de téléphone</small></span><Icon name="search" size={18} /></button>;
+  }
+  const { customer: c, settings, rewards } = customer;
+  const blocks = pointsBlocks(c.balance, settings);
+  const ready = rewards.find((r) => r.status === 'validee' || r.status === 'proposee');
+  return (
+    <div className="club-bar on" data-reward={!!ready || undefined}>
+      <button onClick={onOpen} title="Voir la fiche (F6)" aria-label={`Fiche de ${c.firstName}`}>
+        <Icon name={ready ? 'gift' : 'heart'} size={20} />
+        <span><strong>{c.firstName} · {Math.max(0, pointsOf(c.balance))} points</strong>
+          <small>{ready ? `${ready.kind === 'cadeau' ? 'Cadeau : ' : ''}${rewardText(ready)}` : blocks > 0 ? `${formatDT(blocks * settings.pointsValue)} de remise possible` : c.visits ? `${c.visits} visite${c.visits > 1 ? 's' : ''} · ${formatDT(c.net)} d’achats` : 'Première visite'}</small></span>
+      </button>
+      <button className="club-clear" onClick={onClear} aria-label="Retirer le client de la vente" title="Retirer le client"><Icon name="x" size={18} /></button>
     </div>
   );
 }

@@ -48,7 +48,11 @@ export type Discount =
   | { type: 'percent'; value: number } // pourcentage entier 0–100
   | { type: 'amount'; value: Millimes }
   /** Ticket de réduction remis par le client : pourcentage fixé dans les réglages de la boutique. */
-  | { type: 'coupon'; value: number };
+  | { type: 'coupon'; value: number }
+  /** Club : points convertis en remise (3 DT par tranche de 100 DT d'achats). */
+  | { type: 'points'; value: Millimes }
+  /** Club : récompense validée par le responsable, en dinars (montant) ou en pour cent (pourcentage). */
+  | { type: 'reward'; rewardId: number; mode: 'montant' | 'pourcentage'; value: number };
 
 export interface PricedLine {
   unitPrice: Millimes;
@@ -77,12 +81,12 @@ export function computeTotals(lines: PricedLine[], discount: Discount): Totals {
   }
   assertMillimes(subtotal);
   let d = 0;
-  if (discount.type === 'percent' || discount.type === 'coupon') {
+  if (discount.type === 'percent' || discount.type === 'coupon' || (discount.type === 'reward' && discount.mode === 'pourcentage')) {
     if (!Number.isInteger(discount.value) || discount.value < 0 || discount.value > 100) {
       throw new RangeError('Pourcentage de remise invalide');
     }
     d = percentOf(subtotal, discount.value);
-  } else if (discount.type === 'amount') {
+  } else if (discount.type !== 'none') {
     assertMillimes(discount.value);
     if (discount.value < 0) throw new RangeError('Remise négative');
     d = Math.min(discount.value, subtotal);

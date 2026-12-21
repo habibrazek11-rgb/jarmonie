@@ -55,7 +55,7 @@ describe.skipIf(!TEST_URL)('Suppression de produit et profils', () => {
     const c = (await api(ctx, 'caissier').get('/sales')).json();
     expect(c.sales).toHaveLength(2);
     expect(c.sales.every((s: any) => s.cashierName === 'Caissier Test')).toBe(true);
-    expect(c.summary).toEqual({ count: 2, total: 6000, cash: 6000, card: 0 });
+    expect(c.summary).toEqual({ count: 2, total: 6000, cash: 6000, card: 0, refunded: 0 });
     expect((await api(ctx, 'caissier').get(`/sales?q=${hidden.ticketNumber}`)).json().sales).toEqual([]);
     expect((await api(ctx, 'caissier').get(`/sales/${hidden.id}`)).statusCode).toBe(404);
     expect((await api(ctx, 'caissier').get(`/sales/${c.sales[0].id}`)).statusCode).toBe(200);

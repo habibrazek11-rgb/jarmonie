@@ -1,5 +1,6 @@
 import type { Discount, Millimes } from './money.js';
 import type { Permission, Role } from './permissions.js';
+import type { SaleClub } from './club.js';
 
 export interface User {
   id: number;
@@ -99,7 +100,11 @@ export interface CashSession {
   discounts: Millimes;
   cashIn: Millimes;
   cashOut: Millimes;
-  /** Fond + ventes espèces + entrées − sorties. */
+  /** Remboursements faits pendant la session (retours). */
+  refundsCount: number;
+  cashRefunds: Millimes;
+  cardRefunds: Millimes;
+  /** Fond + ventes espèces + entrées − sorties − retours remboursés en espèces. */
   expectedCash: Millimes;
   countedCash: Millimes | null;
   /** Compté − attendu (négatif : manque en caisse). */
@@ -125,6 +130,9 @@ export interface RevenueReport {
     card: Millimes;
     items: number;
     averageBasket: Millimes;
+    /** Retours remboursés pendant la période (non déduits du total). */
+    refunds: Millimes;
+    refundsCount: number;
   };
   /** Même durée, juste avant la période demandée. */
   previous: { count: number; total: Millimes };
@@ -187,18 +195,45 @@ export interface CheckoutRequest {
   payment:
     | { method: 'especes'; cashReceived: Millimes }
     | { method: 'carte'; cardReference?: string | null };
+  /** Client du Club, s'il s'est fait connaître. Aucune fiche n'est nécessaire pour acheter. */
+  customerId?: number | null;
   /** Total affiché au caissier : le serveur refuse si son propre calcul diffère. */
   expectedTotal: Millimes;
 }
 
 export interface SaleLine {
+  id: number;
   productId: number;
   name: string;
   variant: string | null;
   sku: string;
   unitPrice: Millimes;
   quantity: number;
+  /** Articles déjà retournés. */
+  returned: number;
   lineTotal: Millimes;
+}
+
+export interface SaleReturn {
+  id: number;
+  returnNumber: string;
+  createdAt: string;
+  userName: string;
+  method: PaymentMethod;
+  amount: Millimes;
+  restocked: boolean;
+  reason: string;
+  lines: { name: string; variant: string | null; quantity: number }[];
+}
+
+export interface ReturnRequest {
+  idempotencyKey: string;
+  lines: { lineId: number; quantity: number }[];
+  method: PaymentMethod;
+  restock: boolean;
+  reason: string;
+  /** Remboursement affiché au caissier : le serveur refuse si son propre calcul diffère. */
+  expectedRefund: Millimes;
 }
 
 export interface Sale {
@@ -218,6 +253,12 @@ export interface Sale {
     change: Millimes | null;
     cardReference: string | null;
   };
+  /** Montant remboursé et valeur des articles rendus (avant remise). */
+  refunded: Millimes;
+  returnedValue: Millimes;
+  returns: SaleReturn[];
+  /** null : vente sans fiche client. */
+  club: SaleClub | null;
 }
 
 export interface CheckoutResponse {
@@ -237,7 +278,7 @@ export interface StockMovement {
   /** Unité du produit au moment du mouvement. */
   unit: string | null;
   /** fabrication : catégorie utilisée par des articles entrés en stock (négatif) ou rendue par des articles retirés (positif). */
-  reason: 'vente' | 'reapprovisionnement' | 'ajustement' | 'inventaire' | 'fabrication';
+  reason: 'vente' | 'reapprovisionnement' | 'ajustement' | 'inventaire' | 'fabrication' | 'retour';
   saleTicket: string | null;
   userName: string | null;
   note: string | null;

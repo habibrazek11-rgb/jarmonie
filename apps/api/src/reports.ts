@@ -22,7 +22,7 @@ export async function revenueReport(pool: Pool, from: string, to: string): Promi
   const prevFrom = shiftDays(from, -span);
   const p = [from, to];
 
-  const [summary, previous, daily, hourly, byCategory, top, cashiers, moves] = await Promise.all([
+  const [summary, previous, daily, hourly, byCategory, top, cashiers, moves, refunds] = await Promise.all([
     pool.query(
       `SELECT count(*)::int AS count, coalesce(sum(total_millimes),0)::bigint AS total,
               coalesce(sum(discount_millimes),0)::bigint AS discounts,
@@ -75,6 +75,7 @@ export async function revenueReport(pool: Pool, from: string, to: string): Promi
        FROM cash_movements s WHERE ${RANGE}`,
       p,
     ),
+    pool.query(`SELECT count(*)::int AS count, coalesce(sum(amount_millimes),0)::bigint AS total FROM sale_returns s WHERE ${RANGE}`, p),
   ]);
 
   const s = summary.rows[0];
@@ -89,6 +90,8 @@ export async function revenueReport(pool: Pool, from: string, to: string): Promi
       card: n(s.card),
       items: s.items,
       averageBasket: s.count ? Math.round(n(s.total) / s.count) : 0,
+      refunds: n(refunds.rows[0].total),
+      refundsCount: refunds.rows[0].count,
     },
     previous: { count: previous.rows[0].count, total: n(previous.rows[0].total) },
     daily: daily.rows.map((r) => ({ day: r.day, total: n(r.total), count: r.count, cash: n(r.cash), card: n(r.card) })),

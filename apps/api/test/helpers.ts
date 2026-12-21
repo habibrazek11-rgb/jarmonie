@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createPool, normalizeSslMode, type Pool } from '../src/db.js';
 import { migrate } from '../src/migrate.js';
 import { hashPassword } from '../src/auth.js';
+import { messagingFromEnv, type MessagingConfig } from '../src/messaging.js';
 import { memoryStorage } from '../src/photos.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,6 +32,8 @@ export interface TestCtx {
   photos: ReturnType<typeof memoryStorage>;
   /** Passe à true pour faire échouer le prochain envoi au stockage. */
   photoFailure: { next: boolean };
+  /** Comptes d'envoi fictifs, jamais ceux du .env. */
+  messaging: { config: MessagingConfig };
   cleanup: () => Promise<void>;
 }
 
@@ -57,13 +60,14 @@ export async function setup(): Promise<TestCtx> {
   );
   const photoFailure = { next: false };
   const photos = memoryStorage({ failNext: () => { const f = photoFailure.next; photoFailure.next = false; return f; } });
-  const app = await buildApp({ pool, jwtSecret: randomBytes(32).toString('hex'), disableRateLimit: true, photoStorage: photos });
+  const messaging = { config: messagingFromEnv({}) };
+  const app = await buildApp({ messaging: () => messaging.config, pool, jwtSecret: randomBytes(32).toString('hex'), disableRateLimit: true, photoStorage: photos });
   const login = async (username: string) =>
     (await app.inject({ method: 'POST', url: '/auth/login', payload: { username, password: 'motdepasse' } })).json().token as string;
   const tokens = { admin: await login('admin'), caissier: await login('caisse1') };
 
   return {
-    app, pool, schema, tokens, photos, photoFailure,
+    app, pool, schema, tokens, photos, photoFailure, messaging,
     cleanup: async () => {
       await app.close();
       await pool.end();

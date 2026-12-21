@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { can as canDo, ROLE_LABELS, type CashSession, type Category, type Discount, type LoginStart, type Permission, type Product, type ShopSettings, type User } from '@jarmonie/shared';
+import { can as canDo, ROLE_LABELS, type CashSession, type Category, type ClubLookup, type ClubSummary, type Discount, type LoginStart, type Permission, type Product, type ShopSettings, type User } from '@jarmonie/shared';
 import type { LocalConfig, SessionInfo } from './env';
 import { call, setUnauthenticatedHandler } from './lib/api';
 import { SessionCtx, type CartLine, type Route, type Session } from './session';
@@ -9,7 +9,7 @@ import { useToast } from './components/Toasts';
 import { LoginScreen } from './screens/Login';
 import { ServerSetup } from './screens/ServerSetup';
 import { FirstStart } from './screens/FirstStart';
-import { StockAlertsPanel, useStockAlerts, type StockFocus } from './components/StockAlerts';
+import { StockAlertsPanel, useClubAlerts, useStockAlerts, type StockFocus } from './components/StockAlerts';
 import { BackupDialog } from './components/BackupDialog';
 import { PosScreen } from './screens/Pos';
 import { ProductsScreen } from './screens/Products';
@@ -22,6 +22,7 @@ import { ShopDialog } from './components/SettingsDialogs';
 import { CashScreen } from './screens/Cash';
 import { CategoriesScreen } from './screens/Categories';
 import { RevenueScreen } from './screens/Revenue';
+import { ClubScreen } from './screens/Club';
 
 /** Navigation groupée : ventes · pilotage · catalogue · réglages. */
 const NAV: { id: Route; label: string; icon: IconName; perm: Permission; group: number }[] = [
@@ -29,6 +30,7 @@ const NAV: { id: Route; label: string; icon: IconName; perm: Permission; group: 
   { id: 'caisse', label: 'Caisse', icon: 'drawer', perm: 'cash.operate', group: 0 },
   { id: 'historique', label: 'Historique', icon: 'historique', perm: 'sale.read', group: 0 },
   { id: 'revenus', label: 'Revenus', icon: 'chart', perm: 'reports.read', group: 1 },
+  { id: 'club', label: 'Club', icon: 'heart', perm: 'club.manage', group: 1 },
   { id: 'produits', label: 'Produits', icon: 'produits', perm: 'catalog.write', group: 2 },
   { id: 'categories', label: 'Catégories', icon: 'grid', perm: 'catalog.write', group: 2 },
   { id: 'stocks', label: 'Stocks', icon: 'stocks', perm: 'stock.read', group: 2 },
@@ -83,6 +85,14 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
   // Vente en cours, conservée entre les écrans (le Shell est recréé à chaque connexion : la déconnexion la vide).
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState<Discount>({ type: 'none' });
+  const [customer, setCustomer] = useState<ClubLookup | null>(null);
+  const phone = customer?.customer.phone;
+  const refreshCustomer = useCallback(async () => {
+    if (!phone) return;
+    const r = await call<{ found: ClubLookup | null }>('POST', '/club/lookup', { phone }).catch(() => null);
+    // Client changé ou retiré pendant la lecture : sa fiche n'est pas remise dans la vente.
+    if (r) setCustomer((c) => (c?.customer.phone === phone ? r.found : c));
+  }, [phone]);
   const cartCount = cart.reduce((n, l) => n + l.qty, 0);
   const [settings, setSettings] = useState<ShopSettings | null>(start?.settings ?? null);
   const [categories, setCategories] = useState<Category[]>(start?.categories ?? []);
@@ -192,6 +202,21 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
     return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
   }, [sync]);
 
+  // Club : récompenses à valider, campagnes à envoyer et anniversaires du jour (responsable).
+  const [club, setClub] = useState<ClubSummary | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (canDo(user, 'club.manage')) void call<ClubSummary>('GET', '/club/summary').then(setClub).catch(() => undefined);
+  }, [user, rev, route, tick]);
+  // Application laissée ouverte : les anniversaires et les messages du jour apparaissent aussi sans aucune vente.
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 10 * 60_000); return () => clearInterval(t); }, []);
+  const clubCount = club ? club.rewardsToValidate + club.campaignsDue + club.birthdaysToday : 0;
+  useClubAlerts(club, route === 'club');
+  const [clubVisit, setClubVisit] = useState(0);
+  const notes = alerts.list.length + clubCount;
+  // Fiche de la vente en cours : points et récompenses peuvent changer sur un autre poste.
+  useEffect(() => { void refreshCustomer(); }, [rev, refreshCustomer]);
+
   const started = useRef(!!start);
   useEffect(() => {
     if (started.current) { started.current = false; return; } // déjà reçu avec la connexion
@@ -205,7 +230,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey) return;
-      const item = items[Number(e.key) - 1];
+      const item = items[e.key === '0' ? 9 : Number(e.key) - 1];
       if (item) { e.preventDefault(); go(item.id); setMenu(null); }
     };
     window.addEventListener('keydown', onKey);
@@ -251,10 +276,13 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
         setCart,
         discount,
         setDiscount,
+        customer,
+        setCustomer,
+        refreshCustomer,
         go,
         logout: onLogout,
       },
-    [cart, discount, settings, user, authSession, categories, products, productsLoading, reloadCatalog, refreshCatalog, cash, reloadCash, online, rev, checkOnline, config, setConfig, onLogout, go],
+    [cart, discount, customer, refreshCustomer, settings, user, authSession, categories, products, productsLoading, reloadCatalog, refreshCatalog, cash, reloadCash, online, rev, checkOnline, config, setConfig, onLogout, go],
   );
 
   const missing = !!catalogError && !products.length && !categories.length && ['vente', 'produits', 'categories', 'stocks'].includes(route);
@@ -274,15 +302,16 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
               {n.id === 'vente' && cartCount > 0 && route !== 'vente' && (
                 <span className="nav-badge num" aria-label={`${cartCount} article${cartCount > 1 ? 's' : ''} en attente d'encaissement`}>{cartCount}</span>
               )}
+              {n.id === 'club' && clubCount > 0 && <span className="nav-badge num" aria-label={`${clubCount} à traiter au Club`}>{clubCount}</span>}
             </button>
           </div>
         ))}
         <div className="nav-spacer" />
-        {canDo(user, 'stock.read') && (
+        {(canDo(user, 'stock.read') || canDo(user, 'club.manage')) && (
           <button className="nav-alerts" onClick={() => setMenu((m) => (m === 'alerts' ? null : 'alerts'))} aria-expanded={menu === 'alerts'} aria-haspopup="dialog"
-            title="Alertes de stock" aria-label={`Alertes de stock : ${alerts.list.length}`}>
+            title="Notifications" aria-label={`Notifications : ${notes}`}>
             <Icon name="bell" size={22} />
-            {alerts.list.length > 0 && <span className={`nav-badge num${alerts.out ? ' danger' : ''}`}>{alerts.list.length}</span>}
+            {notes > 0 && <span className={`nav-badge num${alerts.out ? ' danger' : ''}`}>{notes}</span>}
           </button>
         )}
         <div className={`nav-status ${online ? 'online' : 'offline'}`} role="status">
@@ -321,12 +350,13 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
             {route === 'caisse' && <CashScreen />}
             {route === 'historique' && <HistoryScreen />}
             {route === 'revenus' && <RevenueScreen />}
+            {route === 'club' && <ClubScreen key={clubVisit} summary={club} />}
             {route === 'produits' && !missing && <ProductsScreen />}
             {route === 'categories' && !missing && <CategoriesScreen />}
             {route === 'stocks' && !missing && <StockScreen key={stockFocus?.n ?? 0} focus={stockFocus?.focus} />}
             {route === 'personnel' && <PersonnelScreen />}
             {route === 'utilisateurs' && <UsersScreen />}
-            {menu === 'alerts' && <StockAlertsPanel list={alerts.list} onOpen={(focus) => { setMenu(null); setStockFocus((f) => ({ focus, n: (f?.n ?? 0) + 1 })); setRoute('stocks'); }} />}
+            {menu === 'alerts' && <StockAlertsPanel list={alerts.list} todo={club?.todo ?? []} onClub={() => { setMenu(null); setClubVisit((n) => n + 1); go('club'); }} onOpen={(focus) => { setMenu(null); setStockFocus((f) => ({ focus, n: (f?.n ?? 0) + 1 })); setRoute('stocks'); }} />}
             {menu === 'user' && (
               <div className="user-menu" role="dialog" aria-label="Session utilisateur">
                 <div className="head">

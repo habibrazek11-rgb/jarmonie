@@ -5,6 +5,8 @@ export type Permission =
   | 'sale.read'
   | 'sale.discount'
   | 'sale.discount.unlimited'
+  /** Reprendre des articles vendus et rembourser le client. */
+  | 'sale.refund'
   | 'catalog.read'
   | 'catalog.write'
   | 'stock.read'
@@ -22,7 +24,9 @@ export type Permission =
   /** Pointer son arrivée et son départ (avec son code personnel). */
   | 'hr.clock'
   /** Employés, salaires, correction des pointages, congés. */
-  | 'hr.manage';
+  | 'hr.manage'
+  /** Club : liste complète et exports, paliers, récompenses, messages. Réservé à l'administrateur (jamais accordable). */
+  | 'club.manage';
 
 /** Toujours accordées à un compte actif. */
 const BASE: readonly Permission[] = ['catalog.read', 'hr.clock'];
@@ -33,6 +37,7 @@ export const GRANTS: readonly { perm: Permission; label: string; hint: string }[
   { perm: 'sale.discount', label: 'Faire une remise', hint: 'Jusqu’au plafond, et ticket de réduction' },
   { perm: 'sale.discount.unlimited', label: 'Remise sans plafond', hint: 'Dépasse la limite des caissiers' },
   { perm: 'sale.read', label: 'Historique des ventes', hint: 'Consulter et réimprimer ses propres tickets' },
+  { perm: 'sale.refund', label: 'Enregistrer un retour', hint: 'Rembourser un article de ses propres tickets' },
   { perm: 'cash.operate', label: 'Gérer la caisse', hint: 'Ouverture, clôture, entrées et sorties' },
   { perm: 'cash.manage', label: 'Historique des caisses', hint: 'Rapports Z des jours passés' },
   { perm: 'stock.read', label: 'Voir les stocks', hint: 'Quantités, mouvements et alertes' },
@@ -48,6 +53,7 @@ const IMPLIES: Partial<Record<Permission, readonly Permission[]>> = {
   'sale.create': ['sale.read'],
   'sale.discount': ['sale.create', 'sale.read'],
   'sale.discount.unlimited': ['sale.discount', 'sale.create', 'sale.read'],
+  'sale.refund': ['sale.read'],
   'cash.manage': ['cash.operate'],
   'stock.write': ['stock.read'],
   'catalog.write': ['stock.read'],

@@ -9,13 +9,19 @@ import { LOCAL_PHOTO_BASE, LOCAL_PHOTO_NAME, writePhoto } from './photos.js';
 const MAGIC = Buffer.from('JMSAUV01');
 /** Ordre d'insertion : une table vient toujours après celles qu'elle référence. Les sessions de connexion sont exclues. */
 const TABLES = [
-  'users', 'categories', 'products', 'product_categories', 'cash_sessions', 'sales', 'sale_lines', 'stock_movements', 'cash_movements',
+  'users', 'categories', 'products', 'product_categories', 'cash_sessions', 'customers', 'customer_consents', 'sales', 'sale_lines', 'sale_returns', 'sale_return_lines',
+  'club_points', 'club_tiers', 'club_rewards', 'campaigns', 'club_messages', 'stock_movements', 'cash_movements',
   'settings', 'photo_uploads', 'photo_deletions', 'employees', 'time_entries', 'leaves',
 ] as const;
 /** Tables ajoutées par une migration : normalement absentes des sauvegardes faites avant elle. */
 const HR_MIGRATION = '005_unites_autorisations_personnel.sql';
 const LINKS_MIGRATION = '006_stock_categories.sql';
-const ADDED_BY: Partial<Record<(typeof TABLES)[number], string>> = { employees: HR_MIGRATION, time_entries: HR_MIGRATION, leaves: HR_MIGRATION, product_categories: LINKS_MIGRATION };
+const CLUB_MIGRATION = '010_club_retours.sql';
+const CLUB_TABLES = ['customers', 'customer_consents', 'sale_returns', 'sale_return_lines', 'club_points', 'club_tiers', 'club_rewards', 'campaigns', 'club_messages'] as const;
+const ADDED_BY: Partial<Record<(typeof TABLES)[number], string>> = {
+  ...Object.fromEntries(CLUB_TABLES.map((t) => [t, CLUB_MIGRATION])),
+  employees: HR_MIGRATION, time_entries: HR_MIGRATION, leaves: HR_MIGRATION, product_categories: LINKS_MIGRATION,
+};
 
 interface BackupData {
   createdAt: string;
@@ -77,6 +83,8 @@ export async function restoreBackup(pool: Pool, photosDir: string, b: Backup): P
   await withTransaction(pool, async (c) => {
     await c.query(`TRUNCATE auth_sessions, ${TABLES.join(', ')} RESTART IDENTITY CASCADE`);
     for (const t of TABLES) await insertRows(c, t, b.tables[t]!);
+    // Sauvegarde d'avant le Club : palier proposé par défaut, comme sur une base neuve.
+    if (!b.migrations.includes(CLUB_MIGRATION)) await c.query(`INSERT INTO club_tiers (name, threshold_millimes, days) VALUES ('Palier 300 DT', 300000, 90)`);
     if (!b.migrations.includes(LINKS_MIGRATION)) await linkMainCategories(c);
     // Photo absente du poste (sauvegarde automatique, sans photos) : la fiche retrouve le bocal par défaut.
     for (const t of ['products', 'categories']) {

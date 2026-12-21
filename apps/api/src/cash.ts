@@ -13,7 +13,10 @@ const SESSION_SELECT = `
          coalesce(v.card, 0)::bigint AS card_sales,
          coalesce(v.discounts, 0)::bigint AS discounts,
          coalesce(m.cash_in, 0)::bigint AS cash_in,
-         coalesce(m.cash_out, 0)::bigint AS cash_out
+         coalesce(m.cash_out, 0)::bigint AS cash_out,
+         coalesce(r.count, 0)::int AS refunds_count,
+         coalesce(r.cash, 0)::bigint AS cash_refunds,
+         coalesce(r.card, 0)::bigint AS card_refunds
   FROM cash_sessions cs
   JOIN users uo ON uo.id = cs.opened_by
   LEFT JOIN users uc ON uc.id = cs.closed_by
@@ -27,12 +30,17 @@ const SESSION_SELECT = `
     SELECT sum(amount_millimes) FILTER (WHERE kind = 'entree') AS cash_in,
            sum(amount_millimes) FILTER (WHERE kind = 'sortie') AS cash_out
     FROM cash_movements WHERE cash_session_id = cs.id
-  ) m ON true`;
+  ) m ON true
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS count, sum(amount_millimes) FILTER (WHERE method = 'especes') AS cash,
+           sum(amount_millimes) FILTER (WHERE method = 'carte') AS card
+    FROM sale_returns WHERE cash_session_id = cs.id
+  ) r ON true`;
 
 const n = (v: unknown) => Number(v ?? 0);
 
 export function rowToCashSession(r: Row): CashSession {
-  const expectedLive = n(r.opening_float_millimes) + n(r.cash_sales) + n(r.cash_in) - n(r.cash_out);
+  const expectedLive = n(r.opening_float_millimes) + n(r.cash_sales) + n(r.cash_in) - n(r.cash_out) - n(r.cash_refunds);
   const closed = !!r.closed_at;
   const expected = closed ? n(r.expected_cash_millimes) : expectedLive;
   const counted = closed ? n(r.counted_cash_millimes) : null;
@@ -51,6 +59,9 @@ export function rowToCashSession(r: Row): CashSession {
     discounts: n(r.discounts),
     cashIn: n(r.cash_in),
     cashOut: n(r.cash_out),
+    refundsCount: r.refunds_count,
+    cashRefunds: n(r.cash_refunds),
+    cardRefunds: n(r.card_refunds),
     expectedCash: expected,
     countedCash: counted,
     difference: counted === null ? null : counted - expected,

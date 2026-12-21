@@ -7,9 +7,10 @@ import { salesReport } from '../lib/exports';
 import { TicketPreview } from '../components/TicketPreview';
 import { call, errorMessage } from '../lib/api';
 import { usePrint } from '../lib/usePrint';
+import { ReturnModal } from './ReturnModal';
 
-interface SaleRow { id: number; ticketNumber: string; createdAt: string; total: number; paymentMethod: PaymentMethod; cashierName: string; items: number }
-interface Summary { count: number; total: number; cash: number; card: number }
+interface SaleRow { id: number; ticketNumber: string; createdAt: string; total: number; refunded: number; returned: boolean; paymentMethod: PaymentMethod; cashierName: string; items: number }
+interface Summary { count: number; total: number; cash: number; card: number; refunded: number }
 
 const todayTunis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
 const time = (iso: string) => new Intl.DateTimeFormat('fr-FR', { hourCycle: 'h23', timeZone: 'Africa/Tunis', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
@@ -27,6 +28,7 @@ export function HistoryScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Sale | null>(null);
+  const [returning, setReturning] = useState(false);
 
   const load = useCallback(async (append = false, beforeId?: number) => {
     setLoading(true);
@@ -78,7 +80,8 @@ export function HistoryScreen() {
         <div className="page-body">
           {summary && (
             <div className="stats">
-              <div className="card stat accent"><div className="k">Chiffre d’affaires</div><div className="v money">{formatAmount(summary.total)}</div></div>
+              <div className="card stat accent"><div className="k">Chiffre d’affaires</div><div className="v money">{formatAmount(summary.total)}</div>
+                {summary.refunded > 0 && <div className="delta muted money">Retours −{formatAmount(summary.refunded)} · net {formatAmount(summary.total - summary.refunded)}</div>}</div>
               <div className="card stat"><div className="k"><Icon name="receipt" size={14} />Ventes</div><div className="v num">{summary.count}</div></div>
               <div className="card stat"><div className="k"><Icon name="cash" size={14} />Espèces</div><div className="v money">{formatAmount(summary.cash)}</div></div>
               <div className="card stat"><div className="k"><Icon name="card" size={14} />Carte</div><div className="v money">{formatAmount(summary.card)}</div></div>
@@ -96,7 +99,7 @@ export function HistoryScreen() {
                   <td>{r.cashierName}</td>
                   <td><span className={`badge ${r.paymentMethod === 'especes' ? 'ok' : 'info'}`}><Icon name={r.paymentMethod === 'especes' ? 'cash' : 'card'} size={12} />{r.paymentMethod === 'especes' ? 'Espèces' : 'Carte'}</span></td>
                   <td className="right num">{r.items}</td>
-                  <td className="right money" style={{ fontWeight: 700 }}>{formatAmount(r.total)}</td>
+                  <td className="right money" style={{ fontWeight: 700 }}>{formatAmount(r.total)}{r.returned && <div><span className="badge low"><Icon name="undo" size={12} />−{formatAmount(r.refunded)}</span></div>}</td>
                 </tr>
               ))}
               {!rows.length && !loading && <tr><td colSpan={6}><div className="empty"><Icon name="receipt" size={32} />Aucune vente sur cette période.</div></td></tr>}
@@ -112,11 +115,15 @@ export function HistoryScreen() {
               <button className="btn btn-primary btn-lg btn-block" disabled={printing} onClick={() => void print(selected, true)}>
                 <Icon name="printer" />{printing ? 'Impression…' : 'Réimprimer le ticket'}
               </button>
+              {s.can('sale.refund') && selected.returnedValue < selected.subtotal && (
+                <button className="btn btn-block" onClick={() => setReturning(true)}><Icon name="undo" size={18} />Enregistrer un retour</button>
+              )}
               <TicketPreview sale={selected} shop={s.settings} reprint logo={s.config.printLogo} />
             </div>
           )}
         </aside>
       </div>
+      {returning && selected && <ReturnModal sale={selected} onClose={() => setReturning(false)} onDone={(sale) => { setReturning(false); setSelected(sale); void load(); }} />}
     </div>
   );
 }

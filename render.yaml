@@ -19,5 +19,12 @@ services:
         sync: false
       - key: UPLOADTHING_TOKEN
         sync: false
+      # Messages du Club (facultatif)
+      - key: GMAIL_SCRIPT_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SMS_SENDER
+        sync: false
       - key: JWT_SECRET
         generateValue: true

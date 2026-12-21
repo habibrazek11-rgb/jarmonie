@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  formatAmount, formatTND,
+  formatAmount, formatDT, formatTND, pointsBlocks, pointsOf,
   type CheckoutLineInput, type CheckoutRequest, type Discount, type Millimes, type PaymentMethod, type Sale, type Totals,
 } from '@jarmonie/shared';
 import { Modal } from '../components/Modal';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
+import { giftPoints, rewardText } from '../components/CustomerDialog';
 import type { ApiFailure } from '../lib/api';
 import { useSession } from '../session';
 import { pending, submitCheckout, verifyCheckout, type PendingCheckout } from '../lib/pending';
@@ -59,15 +60,21 @@ export function CheckoutModal({ lines, discount, onDiscount, totals, itemCount, 
   const { couponPercent } = s.settings;
   const coupon = discount.type === 'coupon';
   // Remise saisie avant le ticket de réduction : rétablie si on le retire (les deux ne se cumulent pas).
-  const previous = useRef<Discount>(coupon ? { type: 'none' } : discount);
-  const toggleCoupon = () => {
-    if (!coupon) previous.current = discount;
-    onDiscount(coupon ? previous.current : { type: 'coupon', value: couponPercent });
+  const previous = useRef<Discount>(coupon || discount.type === 'points' || discount.type === 'reward' ? { type: 'none' } : discount);
+  /** Une seule remise à la fois : null retire celle en cours et rétablit la précédente. */
+  const choose = (d: Discount | null) => {
+    if (discount.type !== 'coupon' && discount.type !== 'points' && discount.type !== 'reward') previous.current = discount;
+    onDiscount(d ?? previous.current);
     // Le total change : un montant « Exact » ou un paiement déjà confirmé sur le terminal ne vaut plus.
     if (cash === total) setCash(null);
     setCardConfirmed(false);
     if (method === 'especes') setTimeout(() => cashRef.current?.focus(), 0);
   };
+  const replaces = discount.type !== 'none' ? 'Remplace la remise en cours' : '';
+  const club = resume ? null : s.customer;
+  const maxBlocks = club ? pointsBlocks(club.customer.balance, club.settings, totals.subtotal) : 0;
+  const usedBlocks = club && discount.type === 'points' ? discount.value / club.settings.pointsValue : 0;
+  const rewards = club?.rewards.filter((r) => r.kind && r.kind !== 'cadeau' && (r.status === 'validee' || r.status === 'proposee')) ?? [];
 
   const send = useCallback(async (p: PendingCheckout) => {
     current.current = p;
@@ -105,11 +112,13 @@ export function CheckoutModal({ lines, discount, onDiscount, totals, itemCount, 
       lines,
       discount,
       payment: method === 'especes' ? { method, cashReceived: cash! } : { method, cardReference: cardRef.trim() || null },
+      customerId: s.customer?.customer.id ?? null,
       expectedTotal: total,
     };
     void send({
       request,
       startedAt: new Date().toISOString(),
+      customerPhone: s.customer?.customer.phone,
       summary: `${itemCount} article${itemCount > 1 ? 's' : ''} — ${formatTND(total)} — ${method === 'especes' ? 'espèces' : 'carte'}`,
     });
   };
@@ -203,11 +212,37 @@ export function CheckoutModal({ lines, discount, onDiscount, totals, itemCount, 
         <div className="value money">{formatAmount(total)} <small style={{ fontSize: '1.1rem' }}>TND</small></div>
         {totals.discount > 0 && <div className="muted money">dont remise −{formatAmount(totals.discount)}</div>}
       </div>
+      {club && rewards.map((r) => {
+        const on = discount.type === 'reward' && discount.rewardId === r.id;
+        return (
+          <button key={r.id} className="coupon" aria-pressed={on} onClick={() => choose(on ? null : { type: 'reward', rewardId: r.id, mode: r.kind as 'montant' | 'pourcentage', value: r.value! })}>
+            <Icon name="gift" size={22} />
+            <span><strong>{rewardText(r)}</strong><small>{on ? 'Appliquée. Touchez pour la retirer.' : replaces || `Le cadeau de ${club.customer.firstName} · ${giftPoints(r, club.customer.balance)} points seront retirés`}</small></span>
+            <Icon name={on ? 'check' : 'plus'} size={22} />
+          </button>
+        );
+      })}
+      {club && maxBlocks > 0 && (
+        <div className="row points-row">
+          <button className="coupon" aria-pressed={usedBlocks > 0} onClick={() => choose(usedBlocks > 0 ? null : { type: 'points', value: maxBlocks * club.settings.pointsValue })}>
+            <Icon name="heart" size={22} />
+            <span><strong>Utiliser ses points (−{formatDT((usedBlocks || maxBlocks) * club.settings.pointsValue)})</strong>
+              <small>{usedBlocks > 0 ? `${pointsOf(usedBlocks * club.settings.pointsBlock)} points utilisés. Touchez pour retirer.` : replaces || `${club.customer.firstName} a ${pointsOf(club.customer.balance)} points`}</small></span>
+            <Icon name={usedBlocks > 0 ? 'check' : 'plus'} size={22} />
+          </button>
+          {usedBlocks > 0 && maxBlocks > 1 && (
+            <div className="qty" role="group" aria-label="Remises à utiliser">
+              <button disabled={usedBlocks <= 1} aria-label="Utiliser moins de points" onClick={() => choose({ type: 'points', value: (usedBlocks - 1) * club.settings.pointsValue })}><Icon name="minus" size={16} /></button>
+              <button disabled={usedBlocks >= maxBlocks} aria-label="Utiliser plus de points" onClick={() => choose({ type: 'points', value: (usedBlocks + 1) * club.settings.pointsValue })}><Icon name="plus" size={16} /></button>
+            </div>
+          )}
+        </div>
+      )}
       {couponPercent > 0 && s.can('sale.discount') && (
-        <button className="coupon" aria-pressed={coupon} onClick={toggleCoupon}>
+        <button className="coupon" aria-pressed={coupon} onClick={() => choose(coupon ? null : { type: 'coupon', value: couponPercent })}>
           <Icon name="tag" size={22} />
           <span><strong>Ticket de réduction −{couponPercent} %</strong>
-            <small>{coupon ? 'Appliqué. Touchez pour le retirer.' : discount.type !== 'none' ? 'Remplace la remise en cours' : 'Le client présente son ticket'}</small></span>
+            <small>{coupon ? 'Appliqué. Touchez pour le retirer.' : replaces || 'Le client présente son ticket'}</small></span>
           {coupon ? <Icon name="check" size={22} /> : <Icon name="plus" size={22} />}
         </button>
       )}

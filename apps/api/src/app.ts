@@ -17,6 +17,9 @@ import { checkout, checkoutSchema, loadSale } from './sales.js';
 import { getSettings, saveSettings, settingsSchema } from './settings.js';
 import { cashReport, listCashSessions, loadCashSession } from './cash.js';
 import { registerHr } from './hr.js';
+import { registerClub } from './club.js';
+import { messagingFromEnv, type MessagingConfig } from './messaging.js';
+import { createReturn, returnSchema } from './returns.js';
 import { drawForItems, fillQuantities, setLinks } from './links.js';
 import { daysBetween, revenueReport } from './reports.js';
 import { attachPhoto, cleanupPhotos, PHOTO_MAX_BYTES, PHOTO_TYPES, queueCurrentPhoto, receivePhoto, removePhoto, type PhotoStorage } from './photos.js';
@@ -29,6 +32,8 @@ export interface AppOptions {
   disableRateLimit?: boolean;
   /** Stockage des photos produits (UploadThing). null : photos désactivées. */
   photoStorage?: PhotoStorage | null;
+  /** Comptes d'envoi des messages du Club. Absent (tests, application locale) : tout s'envoie à la main. */
+  messaging?: () => MessagingConfig;
   /** Compresse les réponses (serveur en ligne : moins de données transférées). */
   compress?: boolean;
 }
@@ -98,7 +103,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   let revision = 0;
   const currentRev = () => `${boot}-${revision}`;
   app.addHook('onSend', async (req, reply, payload) => {
-    if (req.method !== 'GET' && reply.statusCode < 400 && !/^\/auth\/log(in|out)/.test(req.url)) revision++;
+    if (req.method !== 'GET' && reply.statusCode < 400 && !/^\/(auth\/log(in|out)|club\/(lookup|search))/.test(req.url)) revision++;
     if (!opts.compress || typeof payload !== 'string' || payload.length < 1500 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) return payload;
     reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').removeHeader('content-length');
     return gzipSync(payload);
@@ -687,6 +692,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { sale };
   });
 
+  app.post('/sales/:id/returns', { onRequest: auth }, async (req, reply) => {
+    requirePermission(req.user, 'sale.refund');
+    const { id } = idParam.parse(req.params);
+    return reply.status(201).send({ sale: await createReturn(pool, req.user, id, returnSchema.parse(req.body)) });
+  });
+
   app.get('/sales', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'sale.read');
     const q = z.object({
@@ -709,7 +720,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const { rows: [sum] } = await pool.query(
       `SELECT count(*)::int AS count, coalesce(sum(total_millimes),0)::bigint AS total,
               coalesce(sum(total_millimes) FILTER (WHERE payment_method='especes'),0)::bigint AS cash,
-              coalesce(sum(total_millimes) FILTER (WHERE payment_method='carte'),0)::bigint AS card
+              coalesce(sum(total_millimes) FILTER (WHERE payment_method='carte'),0)::bigint AS card,
+              coalesce(sum(refunded_millimes),0)::bigint AS refunded
        FROM sales s ${filter}`,
       params,
     );
@@ -718,7 +730,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (q.beforeId) { listParams.push(q.beforeId); listWhere.push(`s.id < $${listParams.length}`); }
     listParams.push(q.limit);
     const { rows } = await pool.query(
-      `SELECT s.id, s.ticket_number, s.created_at, s.total_millimes, s.payment_method, u.display_name AS cashier_name,
+      `SELECT s.id, s.ticket_number, s.created_at, s.total_millimes, s.refunded_millimes, s.returned_millimes, s.payment_method, u.display_name AS cashier_name,
               (SELECT coalesce(sum(quantity),0) FROM sale_lines l WHERE l.sale_id = s.id)::int AS items
        FROM sales s JOIN users u ON u.id = s.cashier_id
        ${listWhere.length ? 'WHERE ' + listWhere.join(' AND ') : ''}
@@ -728,9 +740,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return {
       sales: rows.map((r) => ({
         id: r.id, ticketNumber: r.ticket_number, createdAt: new Date(r.created_at).toISOString(),
-        total: r.total_millimes, paymentMethod: r.payment_method, cashierName: r.cashier_name, items: r.items,
+        total: r.total_millimes, refunded: r.refunded_millimes, returned: r.returned_millimes > 0, paymentMethod: r.payment_method, cashierName: r.cashier_name, items: r.items,
       })),
-      summary: { count: sum.count, total: sum.total, cash: sum.cash, card: sum.card },
+      summary: { count: sum.count, total: sum.total, cash: sum.cash, card: sum.card, refunded: sum.refunded },
     };
   });
 
@@ -837,6 +849,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   registerHr(app, pool, auth);
+  registerClub(app, pool, auth, !!opts.disableRateLimit, opts.messaging ?? (() => messagingFromEnv({})));
 
   // ---------- Paramètres boutique ----------
   app.get('/settings', { onRequest: auth }, async () => ({ settings: await getSettings(pool) }));
@@ -932,6 +945,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         `SELECT (SELECT count(*) FROM sales WHERE cashier_id = $1)
               + (SELECT count(*) FROM stock_movements WHERE user_id = $1)
               + (SELECT count(*) FROM cash_sessions WHERE opened_by = $1 OR closed_by = $1)
+              + (SELECT count(*) FROM sale_returns WHERE user_id = $1)
               + (SELECT count(*) FROM cash_movements WHERE user_id = $1) AS n`,
         [id],
       );

@@ -852,7 +852,7 @@ body:has(.modal):not(:has(.ticket-preview)) .toast:not(:last-child) { display: n
 .team-card[data-in] { border-color: var(--jm-olive); background: var(--jm-olive-50); }
 .month-nav strong { min-width: 130px; text-align: center; text-transform: capitalize; }
 .push-right { margin-left: auto; }
-@media (max-height: 780px) { .nav-item { min-height: 46px; } .nav { padding-block: 8px; } }
+@media (max-height: 780px) { .nav-item { min-height: 44px; } .nav { padding-block: 8px; } }
 
 /* ---------- Catégories d'un produit et quantités consommées ---------- */
 .cat-box { border: 1px solid var(--jm-line); border-radius: var(--radius); background: var(--jm-ivory); overflow: hidden; }
@@ -914,3 +914,107 @@ body:has(.modal):not(:has(.ticket-preview)) .toast:not(:last-child) { display: n
 .download-menu button:hover, .download-menu button:focus-visible { background: var(--jm-olive-50); }
 .download-menu span { font-size: .85rem; color: var(--jm-ink-muted); }
 .download-menu strong { display: block; font-size: .95rem; color: var(--jm-olive-dark); }
+
+/* ---------- Club Jar'Monie ---------- */
+.club-bar { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 7px 18px; border: 0; border-bottom: 1px solid var(--jm-line); background: var(--jm-ivory); color: var(--jm-olive-dark); font: inherit; text-align: left; }
+button.club-bar { cursor: pointer; }
+button.club-bar:hover { background: var(--jm-olive-50); }
+.club-bar span { flex: 1; min-width: 0; }
+.club-bar strong, .club-bar small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.club-bar small { color: var(--jm-ink-muted); font-size: .8rem; }
+.club-bar svg { flex: none; }
+.club-bar.on { padding: 0 8px 0 0; background: var(--jm-olive-50); }
+.club-bar.on[data-reward] { background: var(--jm-gold-50); }
+.club-bar.on > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.club-bar.on > button:first-child { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 54px; padding: 7px 0 7px 18px; text-align: left; }
+.club-bar .club-clear { width: 40px; height: 40px; display: grid; place-items: center; }
+.club-bar .club-clear:hover { background: rgba(79, 91, 33, .12); }
+.club-kpis dd { font-size: 1.05rem; }
+.club-kpis dd small { font-size: .75rem; }
+@media (min-width: 900px) { .modal.wide .club-kpis { grid-template-columns: repeat(4, 1fr); } }
+.birthday { display: grid; grid-template-columns: 86px 1fr; gap: 8px; }
+.form-title { font-size: .86rem; font-weight: 700; color: var(--jm-olive-dark); }
+.consent { margin: 0; padding: 12px 16px 8px; border: 1px solid var(--jm-line); border-radius: var(--radius); background: var(--jm-ivory); }
+.consent legend { padding: 0 6px; font-weight: 700; color: var(--jm-olive-dark); }
+.consent p { margin: 0 0 4px; font-size: .86rem; color: var(--jm-ink-muted); }
+.consent .check { min-height: 40px; }
+.club-consents { padding-top: 12px; border-top: 1px solid var(--jm-line); }
+.club-facts { margin: 0; font-size: .9rem; }
+.reward-list, .plain-list, .return-lines, .audience { list-style: none; margin: 0; padding: 0; }
+.reward-list { display: flex; flex-direction: column; gap: 8px; }
+.reward-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--jm-line); border-radius: var(--radius); }
+.reward-list li.ready { background: var(--jm-gold-50); border-color: #ecdfc0; }
+.reward-list li > svg { flex: none; color: var(--jm-gold-text); }
+.reward-list li > div:nth-child(2) { flex: 1; min-width: 0; }
+.reward-list small { display: block; color: var(--jm-ink-muted); }
+.plain-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .9rem; border-bottom: 1px solid var(--jm-line); }
+.points-row .coupon { flex: 1; }
+.reward-reached { background: var(--jm-gold-50); color: var(--jm-gold-text); border: 1px solid #ecdfc0; }
+.reward-reached .btn { margin-top: 8px; }
+.return-lines { border: 1px solid var(--jm-line); border-radius: var(--radius); max-height: 260px; overflow-y: auto; }
+.return-lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
+.return-lines li + li { border-top: 1px solid var(--jm-line); }
+.return-lines li[data-on] { background: var(--jm-olive-50); }
+.return-lines small { display: block; color: var(--jm-ink-muted); }
+.return-lines .qty { flex: none; }
+.seg .todo { min-width: 22px; padding: 2px 6px; border-radius: 11px; background: var(--jm-gold-text); color: #fff; font-size: .76rem; text-align: center; }
+.club-stats { grid-template-columns: repeat(3, 1fr); }
+.club-title { margin: 0 0 10px; font-family: var(--font-display); font-size: 1.15rem; color: var(--jm-olive-dark); }
+.club-title-row { margin: 22px 0 12px; }
+.club-title-row .club-title { margin: 0; }
+.reward-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.reward-card { display: flex; flex-direction: column; gap: 12px; background: var(--jm-gold-50); border-color: #ecdfc0; }
+.reward-card .avatar { background: var(--jm-white); color: var(--jm-gold-text); }
+.detail-list { max-height: 300px; overflow-y: auto; }
+.tier-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--jm-line); }
+.bubble { padding: 12px 14px; border-radius: 4px 14px 14px 14px; background: var(--jm-success-bg); color: var(--jm-ink); font-size: .93rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble strong { white-space: pre-wrap; }
+.campaign-form { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; align-items: start; }
+.audience { max-height: 280px; overflow-y: auto; border: 1px solid var(--jm-line); border-radius: var(--radius); }
+.audience li { display: flex; align-items: center; gap: 4px; padding: 0 10px; }
+.audience li + li { border-top: 1px solid var(--jm-line); }
+.audience li[data-on] { background: var(--jm-olive-50); }
+.audience li.muted { padding: 12px; }
+.audience button { flex: 1; min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.audience small { display: block; color: var(--jm-ink-muted); }
+
+/* Club : page « À faire », lisible sans connaître le logiciel */
+.club-home { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+.todo-list, .how ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.todo-list li { display: flex; align-items: center; gap: 16px; min-height: 84px; padding: 14px 18px; background: var(--jm-white); border: 1px solid var(--jm-line); border-radius: var(--radius-lg); }
+.todo-list li[data-gold] { background: var(--jm-gold-50); border-color: #ecdfc0; }
+.todo-list li[data-ok] { background: var(--jm-success-bg); border-color: transparent; }
+.todo-list li > svg { flex: none; color: var(--jm-olive); }
+.todo-list li > div { flex: 1; min-width: 0; }
+.todo-list strong { display: block; font-size: 1.08rem; }
+.todo-list small { color: var(--jm-ink-muted); font-size: .92rem; }
+.big-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+.big-actions button { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 76px; border: 1px solid var(--jm-field-border); border-radius: var(--radius-lg); background: var(--jm-white); color: var(--jm-olive-dark); font: inherit; font-size: 1.05rem; cursor: pointer; }
+.big-actions button:hover { background: var(--jm-olive-50); border-color: var(--jm-olive); }
+.how h2 { margin-bottom: 16px; font-size: 1.15rem; }
+.how ol { gap: 20px; }
+.how li { display: flex; gap: 14px; }
+.how-n { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--jm-olive); color: #fff; font-weight: 750; }
+.how strong { display: flex; align-items: center; gap: 8px; }
+.how li div > span { display: block; margin-top: 2px; color: var(--jm-ink-muted); }
+.points-hero { display: flex; align-items: center; gap: 20px; padding: 14px 18px; border-radius: var(--radius-lg); background: var(--jm-olive-50); }
+.points-hero > strong { font-size: 2.2rem; line-height: 1; color: var(--jm-olive-dark); text-align: center; }
+.points-hero small { display: block; margin-top: 4px; font-size: .82rem; }
+.points-hero b { display: block; font-size: 1.05rem; }
+.quick-gifts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quick-gifts .btn { min-height: 56px; font-size: 1.05rem; }
+.quick-gifts .btn[aria-pressed='true'] { background: var(--jm-olive); border-color: var(--jm-olive); color: #fff; }
+/* Envoi à tous les clients choisis */
+.send-count { text-align: center; }
+.send-count strong { display: block; font-size: 2.6rem; line-height: 1.1; color: var(--jm-olive-dark); }
+.send-count small { font-size: 1.3rem; color: var(--jm-ink-muted); }
+.send-bar { height: 12px; border-radius: 6px; background: var(--jm-olive-50); overflow: hidden; }
+.send-bar i { display: block; height: 100%; border-radius: 6px; background: var(--jm-olive); transition: width .2s; }
+.send-errors { max-height: 220px; overflow-y: auto; }
+.send-errors .muted { text-align: right; }
+.messaging { margin-bottom: 16px; }
+/* Cloche : Club puis stocks */
+.alert-title { padding: 10px 10px 4px; font-size: .78rem; font-weight: 750; color: var(--jm-ink-muted); }
+.alert-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--jm-olive-50); color: var(--jm-olive-dark); }
+.alert-row[data-kind='cadeau'] .alert-icon { background: var(--jm-gold-50); }
+.alert-row[data-kind='echec'] .alert-icon { background: var(--jm-danger-bg); color: var(--jm-danger); }

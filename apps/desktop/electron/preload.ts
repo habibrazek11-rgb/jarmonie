@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('jarmonie', {
   report: {
     save: (doc: unknown, format: string, shop: unknown, madeBy: string) => ipcRenderer.invoke('report:save', doc, format, shop, madeBy),
   },
+  messages: {
+    open: (link: string) => ipcRenderer.invoke('messages:open', link),
+    copy: (text: string) => ipcRenderer.invoke('messages:copy', text),
+  },
   printer: {
     list: () => ipcRenderer.invoke('printers:list'),
     printTicket: (sale: unknown, shop: unknown, reprint: boolean) => ipcRenderer.invoke('print:ticket', sale, shop, reprint),

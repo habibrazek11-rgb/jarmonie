@@ -10,6 +10,7 @@ import { ApiError } from './errors.js';
 import type { AuthUser } from './auth.js';
 import { rowToSale } from './mappers.js';
 import { getSettings } from './settings.js';
+import { checkClubDiscount, isClubDiscount, lockCustomer, recordSale, saleClub } from './loyalty.js';
 
 const millimes = z.number().int().min(0).max(1_000_000_000);
 
@@ -24,11 +25,14 @@ export const checkoutSchema = z.object({
     z.object({ type: z.literal('percent'), value: z.number().int().min(0).max(100) }),
     z.object({ type: z.literal('amount'), value: millimes }),
     z.object({ type: z.literal('coupon'), value: z.number().int().min(0).max(100) }),
+    z.object({ type: z.literal('points'), value: millimes.min(1) }),
+    z.object({ type: z.literal('reward'), rewardId: z.number().int().positive(), mode: z.enum(['montant', 'pourcentage']), value: millimes.min(1) }),
   ]),
   payment: z.discriminatedUnion('method', [
     z.object({ method: z.literal('especes'), cashReceived: millimes }),
     z.object({ method: z.literal('carte'), cardReference: z.string().trim().max(64).nullish() }),
   ]),
+  customerId: z.number().int().positive().nullish(),
   expectedTotal: millimes,
 });
 
@@ -40,6 +44,7 @@ function requestHash(req: CheckoutRequest, lines: Map<number, number>): string {
     payment: req.payment.method === 'especes'
       ? { method: 'especes', cashReceived: req.payment.cashReceived }
       : { method: 'carte', cardReference: req.payment.cardReference ?? null },
+    ...(req.customerId ? { customerId: req.customerId } : {}),
   });
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -59,7 +64,13 @@ export async function loadSale(db: Pool | PoolClient, where: 'id' | 'idempotency
   const sale = rows[0];
   if (!sale) return null;
   const lines = await db.query('SELECT * FROM sale_lines WHERE sale_id = $1 ORDER BY id', [sale.id]);
-  return rowToSale(sale, lines.rows);
+  const returns = sale.returned_millimes > 0 ? (await db.query(
+    `SELECT r.*, u.display_name AS user_name,
+            (SELECT json_agg(json_build_object('name', l.name, 'variant', l.variant, 'quantity', x.quantity) ORDER BY x.id)
+             FROM sale_return_lines x JOIN sale_lines l ON l.id = x.sale_line_id WHERE x.return_id = r.id) AS lines
+     FROM sale_returns r JOIN users u ON u.id = r.user_id WHERE r.sale_id = $1 ORDER BY r.id`, [sale.id],
+  )).rows : [];
+  return rowToSale(sale, lines.rows, returns, sale.customer_id ? await saleClub(db, sale.id, sale.customer_id) : null);
 }
 
 export async function checkout(pool: Pool, user: AuthUser, req: CheckoutRequest): Promise<CheckoutResponse> {
@@ -90,6 +101,10 @@ export async function checkout(pool: Pool, user: AuthUser, req: CheckoutRequest)
     if (!cash) {
       throw new ApiError('CASH_CLOSED', 'La caisse est fermée : ouvrez une session de caisse (fond de caisse) avant d’encaisser.');
     }
+
+    // Client du Club : verrouillé avant les produits, dans le même ordre que les retours.
+    const customerId = req.customerId ?? null;
+    if (customerId) await lockCustomer(client, customerId);
 
     // Verrouille les produits dans un ordre stable (évite les interblocages entre caisses).
     const ids = [...qty.keys()].sort((a, b) => a - b);
@@ -151,7 +166,11 @@ export async function checkout(pool: Pool, user: AuthUser, req: CheckoutRequest)
 
     const totals = computeTotals(ids.map((id) => ({ unitPrice: byId.get(id)!.price_millimes, quantity: qty.get(id)! })), req.discount);
 
-    if (totals.discount > 0) {
+    let label = discountLabel(req.discount);
+    if (isClubDiscount(req.discount)) {
+      // Points ou récompense validée par le responsable : ni autorisation de remise, ni plafond caissier.
+      label = await checkClubDiscount(client, customerId, req.discount, totals);
+    } else if (totals.discount > 0) {
       if (!can(user, 'sale.discount')) throw new ApiError('DISCOUNT_NOT_ALLOWED', 'Remise non autorisée.');
       if (req.discount.type === 'coupon') {
         // Taux décidé par l'administrateur : indépendant du plafond caissier, mais jamais choisi par le poste.
@@ -192,11 +211,11 @@ export async function checkout(pool: Pool, user: AuthUser, req: CheckoutRequest)
       `WITH n AS (SELECT nextval(pg_get_serial_sequence('sales', 'id')) AS id)
        INSERT INTO sales (id, ticket_number, idempotency_key, request_hash, cashier_id, subtotal_millimes,
                           discount_millimes, discount_label, total_millimes, payment_method,
-                          cash_received_millimes, change_millimes, card_reference, cash_session_id)
-       SELECT n.id, 'JM-' || lpad(n.id::text, 6, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM n
+                          cash_received_millimes, change_millimes, card_reference, cash_session_id, customer_id)
+       SELECT n.id, 'JM-' || lpad(n.id::text, 6, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 FROM n
        RETURNING id`,
-      [req.idempotencyKey, hash, user.id, totals.subtotal, totals.discount, discountLabel(req.discount), totals.total,
-        req.payment.method, cashReceived, change, cardReference, cash.id],
+      [req.idempotencyKey, hash, user.id, totals.subtotal, totals.discount, label, totals.total,
+        req.payment.method, cashReceived, change, cardReference, cash.id, customerId],
     );
 
     for (const id of ids) {
@@ -231,6 +250,8 @@ export async function checkout(pool: Pool, user: AuthUser, req: CheckoutRequest)
         [k.id, -k.need, k.stock - k.need, sale.id, user.id, k.unit],
       );
     }
+
+    if (customerId) await recordSale(client, { saleId: sale.id, customerId, total: totals.total, discount: req.discount, userId: user.id });
 
     const result = await loadSale(client, 'id', sale.id);
     await client.query('COMMIT');

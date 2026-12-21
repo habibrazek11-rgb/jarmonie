@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { categoryLevel, formatQty, itemsIn, stockLevel, type Category, type Product } from '@jarmonie/shared';
+import { categoryLevel, formatQty, itemsIn, stockLevel, type Category, type ClubSummary, type ClubTodo, type Product } from '@jarmonie/shared';
 import { useToast } from './Toasts';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { Thumb } from './Photo';
 import { CategoryStockBadge, StockBadge } from './StockBadge';
 
@@ -60,16 +60,47 @@ export function useStockAlerts(products: Product[], categories: Category[]): { l
   return { list, out };
 }
 
-/** Liste ouverte par la cloche de la barre de navigation. */
-export function StockAlertsPanel({ list, onOpen }: { list: StockAlert[]; onOpen: (f: StockFocus) => void }) {
+const TODO_ICON: Record<ClubTodo['kind'], IconName> = { cadeau: 'gift', anniversaire: 'heart', message: 'send', echec: 'alert' };
+
+/** Prévient le responsable : à l'ouverture s'il y a des choses à faire au Club, puis à chaque nouveauté (sauf s'il est déjà sur le Club). */
+export function useClubAlerts(club: ClubSummary | null, onClub: boolean) {
+  const toast = useToast();
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!club) return;
+    const before = known.current;
+    known.current = new Set(club.todo.map((t) => t.key));
+    if (!before) {
+      const n = club.todo.length;
+      if (n) toast('info', n === 1 ? `Club : ${club.todo[0]!.title}.` : `Club : ${n} choses à faire aujourd’hui. Ouvrez la cloche pour la liste.`, ALERT_MS);
+      return;
+    }
+    if (onClub) return;
+    const fresh = club.todo.filter((t) => !before.has(t.key));
+    if (fresh.length > 3) toast('info', `Club : ${fresh.length} nouvelles choses à faire. Ouvrez la cloche pour la liste.`, ALERT_MS);
+    else for (const t of fresh) toast('info', `Club : ${t.title}.`, ALERT_MS);
+  }, [club, onClub, toast]);
+}
+
+/** Notifications ouvertes par la cloche de la barre de navigation : Club, puis stocks. */
+export function StockAlertsPanel({ list, todo, onOpen, onClub }: { list: StockAlert[]; todo: ClubTodo[]; onOpen: (f: StockFocus) => void; onClub: () => void }) {
   return (
-    <div className="user-menu stock-alerts" role="dialog" aria-label="Alertes de stock">
+    <div className="user-menu stock-alerts" role="dialog" aria-label="Notifications">
       <div className="head">
-        <strong>Alertes de stock</strong>
-        <span>{list.length ? `${list.length} stock${list.length > 1 ? 's' : ''} à réapprovisionner` : 'Tous les stocks sont suffisants'}</span>
+        <strong>Notifications</strong>
+        <span>{[todo.length && `${todo.length} à faire au Club`, list.length && `${list.length} stock${list.length > 1 ? 's' : ''} à réapprovisionner`].filter(Boolean).join(' · ') || 'Tout est à jour'}</span>
       </div>
-      {list.length > 0 && (
+      {(todo.length > 0 || list.length > 0) && (
         <div className="alert-list">
+          {todo.length > 0 && <div className="alert-title">Club</div>}
+          {todo.map((t) => (
+            <button key={t.key} className="alert-row" data-kind={t.kind} onClick={onClub}>
+              <span className="alert-icon"><Icon name={TODO_ICON[t.kind]} size={20} /></span>
+              <span><span className="cell-title">{t.title}</span><span className="cell-sub">{t.detail}</span></span>
+              <Icon name="arrowRight" size={16} />
+            </button>
+          ))}
+          {todo.length > 0 && list.length > 0 && <div className="alert-title">Stocks</div>}
           {list.map(({ key, focus }) => ('product' in focus ? (
             <button key={key} className="alert-row" onClick={() => onOpen(focus)}>
               <Thumb src={focus.product.imageUrl} />
@@ -85,7 +116,7 @@ export function StockAlertsPanel({ list, onOpen }: { list: StockAlert[]; onOpen:
           )))}
         </div>
       )}
-      {!list.length && <div className="body"><span className="row"><Icon name="check" size={18} />Rien à signaler.</span></div>}
+      {!list.length && !todo.length && <div className="body"><span className="row"><Icon name="check" size={18} />Rien à signaler.</span></div>}
     </div>
   );
 }

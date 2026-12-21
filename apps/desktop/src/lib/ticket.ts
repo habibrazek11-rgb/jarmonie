@@ -53,6 +53,13 @@ export function ticketBody(sale: Sale, shop: ShopSettings, opts: TicketOptions =
     <div class="row total"><span>TOTAL TND</span><span>${formatAmount(sale.total)}</span></div>
     <div class="sep thin"></div>
     ${pay}
+    ${sale.club ? `<div class="sep thin"></div><div class="row"><span>Club · ${esc(sale.club.firstName)}</span><span>+${sale.club.earned} points</span></div>
+    <div class="row"><span>Solde</span><span>${sale.club.points} points</span></div>` : ''}
+    ${sale.returns?.length ? `<div class="sep thin"></div>${sale.returns.map((r) => `
+      <div class="row strong"><span>RETOUR ${esc(r.returnNumber)}</span><span>−${formatAmount(r.amount)}</span></div>
+      <div class="row small"><span>${dateFr(r.createdAt)} · ${r.method === 'especes' ? 'espèces' : 'carte'}</span></div>
+      ${r.lines.map((l) => `<div class="small">${l.quantity} × ${esc(l.name)}${l.variant ? ` ${esc(l.variant)}` : ''}</div>`).join('')}`).join('')}
+      <div class="row strong"><span>Net après retour</span><span>${formatAmount(sale.total - sale.refunded)}</span></div>` : ''}
     <div class="sep"></div>
     <div class="center small">${esc(shop.ticketFooter)}</div>
   </div>`;
@@ -105,11 +112,13 @@ export function cashReportBody(report: CashReport, shop: ShopSettings, opts: { l
     ${row('dont espèces', formatAmount(s.cashSales))}
     ${row('dont carte', formatAmount(s.cardSales))}
     ${s.discounts > 0 ? row('Remises accordées', formatAmount(s.discounts)) : ''}
+    ${s.refundsCount > 0 ? row(`Retours (${s.refundsCount})`, `−${formatAmount(s.cashRefunds + s.cardRefunds)}`) + row('Ventes nettes', formatAmount(s.salesTotal - s.cashRefunds - s.cardRefunds), 'strong') : ''}
     <div class="sep thin"></div>
     ${row('Fond de caisse', formatAmount(s.openingFloat))}
     ${row('+ Ventes espèces', formatAmount(s.cashSales))}
     ${row('+ Entrées', formatAmount(s.cashIn))}
     ${row('− Sorties', formatAmount(s.cashOut))}
+    ${s.cashRefunds > 0 ? row('− Retours en espèces', formatAmount(s.cashRefunds)) : ''}
     ${row('Espèces attendues', formatAmount(s.expectedCash), 'strong')}
     ${closed ? row('Espèces comptées', formatAmount(s.countedCash ?? 0), 'strong') + row('Écart', signed(s.difference ?? 0), 'total') : ''}
     ${report.movements.length ? `<div class="sep thin"></div><div class="small strong">Mouvements d’espèces</div>

@@ -100,17 +100,23 @@ describe('Caisse autonome', () => {
     const e = (await call('POST', '/hr/employees', { name: 'Sami', pin: '4821', hiredOn: '2026-01-05' })).json.employee;
     expect((await call('POST', '/hr/clock', { employeeId: e.id, action: 'in' })).status).toBe(200);
     expect((await call('POST', '/users', { username: 'aide', displayName: 'Aide', role: 'caissier', password: 'secret-1', permissions: ['reports.read'] })).status).toBe(201);
+    const card = (await call('POST', '/club/customers', { firstName: 'Amel', phone: '20 111 222', channels: ['sms'] })).json.found.customer;
+    expect((await call('POST', `/club/customers/${card.id}/points`, { points: 120, note: 'Ancienne carte' })).status).toBe(200);
     const file = join(root, 'personnel.jmsauv');
     await s.backupTo(file);
     // Même fichier tel que l'écrivait la version précédente : ni tables du personnel, ni nouvelles colonnes.
     const bytes = readFileSync(file);
     const end = 12 + bytes.readUInt32LE(8);
     const d = JSON.parse(gunzipSync(bytes.subarray(12, end)).toString());
-    d.migrations = d.migrations.filter((m: string) => !/^00[567]/.test(m));
+    d.migrations = d.migrations.filter((m: string) => !/^(00[567]|010)/.test(m));
     for (const t of ['employees', 'time_entries', 'leaves', 'product_categories']) delete d.tables[t];
     for (const r of d.tables.products) { delete r.unit; delete r.unit_quantity; }
     for (const t of ['categories', 'stock_movements']) for (const r of d.tables[t]) { delete r.unit; if (t === 'categories') { delete r.stock; delete r.low_stock_threshold; } else delete r.category_id; }
     for (const r of d.tables.users) delete r.permissions;
+    // Avant le Club et les retours.
+    for (const t of ['customers', 'customer_consents', 'sale_returns', 'sale_return_lines', 'club_points', 'club_tiers', 'club_rewards', 'campaigns', 'club_messages']) delete d.tables[t];
+    for (const r of d.tables.sales) { delete r.customer_id; delete r.returned_millimes; delete r.refunded_millimes; }
+    for (const r of d.tables.sale_lines) delete r.returned_quantity;
     const body = gzipSync(JSON.stringify(d));
     const size = Buffer.alloc(4);
     size.writeUInt32LE(body.length);
@@ -122,9 +128,14 @@ describe('Caisse autonome', () => {
       await login(other);
       expect((await call('GET', '/hr/board', undefined, other)).json.employees[0]).toMatchObject({ name: 'Sami', hasPin: true, openSince: expect.any(String) });
       expect((await call('GET', '/users', undefined, other)).json.users.find((u: any) => u.username === 'aide').permissions).toEqual(['reports.read']);
+      const kept = (await call('POST', '/club/lookup', { phone: '20111222' }, other)).json.found.customer;
+      expect(kept).toMatchObject({ firstName: 'Amel', balance: 120_000, channels: ['sms'] });
+      expect((await call('GET', `/club/customers/${kept.id}`, undefined, other)).json.consents).toHaveLength(1);
       await other.restoreFrom(old);
       await login(other);
       expect((await call('GET', '/hr/board', undefined, other)).json.employees).toEqual([]);
+      expect((await call('POST', '/club/lookup', { phone: '20111222' }, other)).json.found).toBeNull();
+      expect((await call('GET', '/club/tiers', undefined, other)).json.tiers).toMatchObject([{ threshold: 300_000, days: 90 }]);
       expect((await call('GET', '/products/by-barcode/0084001', undefined, other)).json.product).toMatchObject({ stock: 9, unit: null, unitQuantity: 1 });
       // Avant les catégories multiples : chaque produit retrouve sa catégorie.
       const { products } = (await call('GET', '/products', undefined, other)).json;

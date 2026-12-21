@@ -1,4 +1,4 @@
-import type { Category, Product, Sale, SaleLine, ShopSettings, StockMovement } from '@jarmonie/shared';
+import type { Category, Product, Sale, SaleClub, SaleLine, ShopSettings, StockMovement } from '@jarmonie/shared';
 
 type Row = Record<string, any>;
 
@@ -48,7 +48,7 @@ export function rowToCategory(r: Row): Category {
   };
 }
 
-export function rowToSale(r: Row, lines: Row[]): Sale {
+export function rowToSale(r: Row, lines: Row[], returns: Row[], club: SaleClub | null): Sale {
   return {
     id: r.id,
     ticketNumber: r.ticket_number,
@@ -57,12 +57,14 @@ export function rowToSale(r: Row, lines: Row[]): Sale {
     cashier: { id: r.cashier_id, displayName: r.cashier_name },
     lines: lines.map(
       (l): SaleLine => ({
+        id: l.id,
         productId: l.product_id,
         name: l.name,
         variant: l.variant,
         sku: l.sku,
         unitPrice: l.unit_price_millimes,
         quantity: l.quantity,
+        returned: l.returned_quantity,
         lineTotal: l.line_total_millimes,
       }),
     ),
@@ -76,6 +78,13 @@ export function rowToSale(r: Row, lines: Row[]): Sale {
       change: r.change_millimes,
       cardReference: r.card_reference,
     },
+    refunded: r.refunded_millimes,
+    returnedValue: r.returned_millimes,
+    returns: returns.map((x) => ({
+      id: x.id, returnNumber: x.return_number, createdAt: new Date(x.created_at).toISOString(), userName: x.user_name,
+      method: x.method, amount: x.amount_millimes, restocked: x.restocked, reason: x.reason, lines: x.lines,
+    })),
+    club,
   };
 }
 

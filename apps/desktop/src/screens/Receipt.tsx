@@ -7,7 +7,7 @@ import { useSession } from '../session';
 import { usePrint } from '../lib/usePrint';
 
 export function ReceiptModal({ sale, recovered, onNewSale }: { sale: Sale; recovered?: boolean; onNewSale: () => void }) {
-  const { settings, config } = useSession();
+  const { settings, config, can, go } = useSession();
   const { print, printing } = usePrint();
   const newRef = useRef<HTMLButtonElement>(null);
 
@@ -42,6 +42,16 @@ export function ReceiptModal({ sale, recovered, onNewSale }: { sale: Sale; recov
               </>
             )}
           </div>
+          {sale.club && (
+            <div className="card card-pad spread"><span className="row"><Icon name="heart" size={18} /><strong>{sale.club.firstName}</strong></span>
+              <span className="num">+{sale.club.earned} points · solde {sale.club.points}</span></div>
+          )}
+          {!!sale.club?.reached.length && (
+            <div className="notice reward-reached" role="alert"><Icon name="gift" size={24} />
+              <div><strong>{sale.club.firstName} a gagné un cadeau !</strong>
+                {can('club.manage') ? 'Client fidèle : choisissez son cadeau.' : 'Prévenez le responsable : il va choisir le cadeau.'}
+                {can('club.manage') && <button className="btn btn-sm" onClick={() => { onNewSale(); go('club'); }}>Choisir le cadeau</button>}</div></div>
+          )}
           <button className="btn btn-lg btn-block" disabled={printing} onClick={() => void print(sale).then(() => newRef.current?.focus())} data-autofocus>
             <Icon name="printer" />{printing ? 'Impression…' : 'Imprimer le ticket'}
           </button>

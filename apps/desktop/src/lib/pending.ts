@@ -9,6 +9,8 @@ export interface PendingCheckout {
   request: CheckoutRequest;
   startedAt: string;
   summary: string;
+  /** Client du Club, pour le retrouver si la vente doit être reprise. */
+  customerPhone?: string;
 }
 
 const KEY = 'jm.pendingCheckout';

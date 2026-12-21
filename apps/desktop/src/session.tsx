@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
-import type { CashSession, Category, Discount, Permission, Product, ShopSettings, User } from '@jarmonie/shared';
+import type { CashSession, Category, ClubLookup, Discount, Permission, Product, ShopSettings, User } from '@jarmonie/shared';
 import type { LocalConfig, SessionInfo } from './env';
 
-export type Route = 'vente' | 'caisse' | 'historique' | 'revenus' | 'produits' | 'categories' | 'stocks' | 'personnel' | 'utilisateurs';
+export type Route = 'vente' | 'caisse' | 'historique' | 'revenus' | 'club' | 'produits' | 'categories' | 'stocks' | 'personnel' | 'utilisateurs';
 
 /** Ligne du panier : conservée par la session tant que la vente n'est pas encaissée. */
 export interface CartLine { productId: number; qty: number }
@@ -36,6 +36,10 @@ export interface Session {
   setCart: Dispatch<SetStateAction<CartLine[]>>;
   discount: Discount;
   setDiscount: Dispatch<SetStateAction<Discount>>;
+  /** Client du Club de la vente en cours ; null : vente sans fiche. */
+  customer: ClubLookup | null;
+  setCustomer: Dispatch<SetStateAction<ClubLookup | null>>;
+  refreshCustomer: () => Promise<void>;
   go: (r: Route) => void;
   logout: () => void;
 }
