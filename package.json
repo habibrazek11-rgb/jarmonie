@@ -19,8 +19,9 @@
     "db:seed": "npm run db:seed -w @jarmonie/api",
     "catalog:export": "npm run catalog:export -w @jarmonie/api",
     "brand:icons": "node scripts/make-icons.mjs",
-    "dist:win": "npm run brand:icons && npm run dist:win -w @jarmonie/desktop && node scripts/finalize-installer.mjs",
+    "dist:win": "npm run dist:online",
     "dist:online": "npm run brand:icons && npm run dist:online -w @jarmonie/desktop && node scripts/finalize-installer.mjs",
+    "dist:offline": "npm run brand:icons && npm run dist:offline -w @jarmonie/desktop && node scripts/finalize-installer.mjs",
     "test:local": "npm run build:local -w @jarmonie/desktop && node apps/desktop/e2e/local.mjs",
     "test:e2e": "npm run build:desktop && node apps/desktop/e2e/e2e.mjs",
     "check:contrast": "node scripts/check-contrast.mjs"

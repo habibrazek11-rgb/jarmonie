@@ -16,7 +16,7 @@
     "start": "electron .",
     "build:local": "npm run build:renderer && node scripts/build-electron.mjs --local",
     "dist:online": "npm run build && node scripts/build-installer.cjs",
-    "dist:win": "npm run build:local && node scripts/build-installer.cjs"
+    "dist:offline": "npm run build:local && node scripts/build-installer.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

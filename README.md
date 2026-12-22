@@ -81,15 +81,15 @@ Vérification : `GET https://<api>/health` renvoie `{"ok":true}`. Choisissez une
 
 ## 4. Générer l'installateur Windows
 
-Deux versions :
-- **en ligne, données partagées entre les postes** (livrée depuis la 2.0.0) : `npm run dist:online`. L'adresse du serveur est `serverUrl` dans `apps/desktop/package.json` (ou la variable `JARMONIE_API_URL`) ;
-- **autonome, un seul poste** : `npm run dist:win`, décrite ci-dessous.
+Deux versions, toutes deux dans `release/windows/Setup.exe` :
+- **en ligne, celle qu'on livre** (depuis la 2.0.0) : `npm run dist:win` (ou `npm run dist:online`). Le poste se connecte au serveur (`serverUrl` dans `apps/desktop/package.json`, ou la variable `JARMONIE_API_URL`), donc à la base Neon : mêmes comptes, mêmes rôles, mêmes produits que sur le PC de développement. Aucun écran « Première utilisation » ;
+- **autonome, un seul poste sans Internet** : `npm run dist:offline`, décrite ci-dessous. Sa base est vide au départ (« Première utilisation : créer l'administrateur ») et n'a aucun lien avec Neon.
 
-`Setup.exe` est une **version autonome** : base PostgreSQL embarquée (PGlite), API et photos sont dans l'application. Le poste du client n'a besoin ni d'Internet, ni de serveur, ni de Node.js.
+La **version autonome** : base PostgreSQL embarquée (PGlite), API et photos sont dans l'application. Le poste du client n'a besoin ni d'Internet, ni de serveur, ni de Node.js.
 
 ```bash
 npm run catalog:export   # copie le catalogue en ligne (produits, prix, stocks, photos, boutique) ; lecture seule
-npm run dist:win         # release/windows/Setup.exe
+npm run dist:offline     # release/windows/Setup.exe (version autonome)
 npm run test:local       # parcours complet de la version autonome, Internet coupé
 ```
 
