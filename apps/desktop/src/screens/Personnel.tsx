@@ -14,25 +14,11 @@ import { Modal } from '../components/Modal';
 import { MoneyInput } from '../components/MoneyInput';
 import { RefreshButton } from '../components/RefreshButton';
 import { call, errorMessage } from '../lib/api';
+import { EmployeeSheet, PayTab } from './Payroll';
+import { dateOnly, day, fromField, initials, monthLabel, shiftMonth, time, todayStr, toField, useSave } from '../lib/hr';
 
-type Tab = 'jour' | 'mois' | 'pointages' | 'conges' | 'equipe';
-const TABS: [Tab, string][] = [['jour', 'Aujourd’hui'], ['mois', 'Heures du mois'], ['pointages', 'Pointages'], ['conges', 'Congés'], ['equipe', 'Équipe']];
-
-const TZ = 'Africa/Tunis';
-const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hourCycle: 'h23', ...o });
-const timeFmt = fmt({ hour: '2-digit', minute: '2-digit' });
-const dayFmt = fmt({ weekday: 'short', day: '2-digit', month: 'short' });
-const time = (iso: string) => timeFmt.format(new Date(iso));
-const day = (iso: string) => dayFmt.format(new Date(iso));
-/** Jour AAAA-MM-JJ → affichage, sans décalage de fuseau. */
-const dateOnly = (d: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(`${d}T00:00:00Z`));
-/** Champ « datetime-local » à l'heure de Tunis (UTC+1 toute l'année), quel que soit le réglage du PC. */
-const toField = (iso: string) => new Date(Date.parse(iso) + 3600_000).toISOString().slice(0, 16);
-const fromField = (v: string) => new Date(`${v}:00+01:00`).toISOString();
-const todayStr = () => toField(new Date().toISOString()).slice(0, 10);
-const monthLabel = (m: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${m}-01T00:00:00Z`));
-const shiftMonth = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
-const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+type Tab = 'jour' | 'mois' | 'pointages' | 'conges' | 'equipe' | 'paie';
+const TABS: [Tab, string][] = [['jour', 'Aujourd’hui'], ['mois', 'Heures du mois'], ['pointages', 'Pointages'], ['conges', 'Congés'], ['equipe', 'Équipe'], ['paie', 'Paie']];
 
 type Dialog =
   | { kind: 'pin'; person: BoardEmployee; action: 'in' | 'out' }
@@ -52,6 +38,8 @@ export function PersonnelScreen() {
   const [entries, setEntries] = useState<TimeEntry[] | null>(null);
   const [leaves, setLeaves] = useState<Leave[] | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  /** Fiche employé ouverte : paie, planning, primes et avances. */
+  const [sheet, setSheet] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
 
@@ -120,6 +108,8 @@ export function PersonnelScreen() {
   const toFix = board?.filter((p) => p.forgottenSince) ?? [];
   const active = employees.filter((e) => e.active);
 
+  if (manager && sheet !== null) return <EmployeeSheet employeeId={sheet} month={month} onMonth={setMonth} onBack={() => setSheet(null)} onChanged={() => void load()} />;
+
   return (
     <div className="page">
       <div className="page-head">
@@ -129,7 +119,7 @@ export function PersonnelScreen() {
           <div className="sub">{manager ? 'Pointage, heures du mois, congés et fiches des employés' : 'Touchez votre nom, puis saisissez votre code'}</div>
         </div>
         <div className="actions">
-          {manager && <DownloadButton disabled={!rows || !entries || !leaves} build={() => staffDoc({ monthLabel: monthLabel(month), employees, rows: rows!, entries: entries!, leaves: leaves! })} />}
+          {manager && tab !== 'paie' && <DownloadButton disabled={!rows || !entries || !leaves} build={() => staffDoc({ monthLabel: monthLabel(month), employees, rows: rows!, entries: entries!, leaves: leaves! })} />}
           <RefreshButton onRefresh={load} done="Personnel à jour." />
           {manager && tab === 'pointages' && <button className="btn btn-primary" disabled={!active.length} onClick={() => setDialog({ kind: 'entry', entry: null })}><Icon name="plus" size={18} />Ajouter un pointage</button>}
           {manager && tab === 'conges' && <button className="btn btn-primary" disabled={!active.length} onClick={() => setDialog({ kind: 'leave' })}><Icon name="plus" size={18} />Ajouter un congé</button>}
@@ -140,9 +130,9 @@ export function PersonnelScreen() {
         {manager && (
           <div className="toolbar">
             <div className="seg" role="group" aria-label="Rubrique">
-              {TABS.map(([t, label]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{label}</button>)}
+              {TABS.map(([t, label]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'paie' && !s.can('pay.manage') ? 'Planning' : label}</button>)}
             </div>
-            {(tab === 'mois' || tab === 'pointages') && (
+            {(tab === 'mois' || tab === 'pointages' || tab === 'paie') && (
               <div className="row month-nav">
                 <button className="btn btn-icon" aria-label="Mois précédent" onClick={() => setMonth((m) => shiftMonth(m, -1))}><Icon name="arrowLeft" size={18} /></button>
                 <strong>{monthLabel(month)}</strong>
@@ -209,7 +199,7 @@ export function PersonnelScreen() {
                 {rows?.length === 0 && <tr><td colSpan={6}><div className="empty">Aucun employé.</div></td></tr>}
               </tbody>
             </table>
-            <p className="field-hint">Estimation avant cotisations (CNSS), impôts, primes et heures supplémentaires. Au mois : salaire de base, absences non déduites.</p>
+            <p className="field-hint">Estimation avant cotisations (CNSS), impôts, primes et heures supplémentaires. Au mois : salaire de base, absences non déduites.{s.can('pay.manage') && ' Primes, avances et majorations : onglet Paie.'}</p>
           </>
         )}
 
@@ -250,6 +240,8 @@ export function PersonnelScreen() {
           </table>
         )}
 
+        {tab === 'paie' && <PayTab month={month} employees={employees} onOpen={setSheet} />}
+
         {tab === 'equipe' && (
           <table className="table users-table">
             <thead><tr><th>Employé</th><th>Téléphone</th><th>Embauche</th><th className="right">Salaire (TND)</th><th>Code</th><th aria-label="Actions" /></tr></thead>
@@ -261,7 +253,10 @@ export function PersonnelScreen() {
                   <td>{e.hiredOn ? dateOnly(e.hiredOn) : '—'}</td>
                   <td className="right num">{e.payRate === null ? '—' : `${formatAmount(e.payRate)} / ${e.payType}`}</td>
                   <td>{e.hasPin ? <span className="badge ok"><Icon name="lock" size={12} />Défini</span> : <span className="badge low">À créer</span>}</td>
-                  <td className="right"><button className="btn btn-sm" onClick={() => setDialog({ kind: 'employee', employee: e })}><Icon name="edit" size={16} />Modifier</button></td>
+                  <td className="right"><div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                    <button className="btn btn-sm" onClick={() => setSheet(e.id)}><Icon name="user" size={16} />Fiche</button>
+                    <button className="btn btn-sm" onClick={() => setDialog({ kind: 'employee', employee: e })}><Icon name="edit" size={16} />Modifier</button>
+                  </div></td>
                 </tr>
               ))}
               {!employees.length && <tr><td colSpan={6}><div className="empty">Aucun employé.</div></td></tr>}
@@ -276,23 +271,6 @@ export function PersonnelScreen() {
       {dialog?.kind === 'leave' && <LeaveForm employees={active} onClose={() => setDialog(null)} onSaved={saved} />}
     </div>
   );
-}
-
-/** Enregistrement d'une fenêtre : état occupé et message d'erreur. */
-function useSave() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    try {
-      await fn();
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
-  };
-  return { busy, error, setError, run, alert: error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div> };
 }
 
 function PinDialog({ person, action, onClose, onDone }: { person: BoardEmployee; action: 'in' | 'out'; onClose: () => void; onDone: () => void }) {
@@ -389,7 +367,7 @@ function EntryForm({ entry, employees, onClose, onSaved }: { entry: TimeEntry | 
       onSaved('Pointage enregistré.');
     });
   };
-  const remove = () => void run(async () => { await call('DELETE', `/hr/entries/${entry!.id}`); onSaved('Pointage supprimé.'); });
+  const remove = () => void run(async () => { await call('DELETE', `/hr/entries/${entry!.id}${note.trim() ? `?reason=${encodeURIComponent(note.trim())}` : ''}`); onSaved('Pointage supprimé.'); });
   return (
     <Modal title={entry ? `Corriger — ${entry.employeeName}` : 'Ajouter un pointage'} onClose={onClose} locked={busy}
       footer={<>

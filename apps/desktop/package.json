@@ -1,7 +1,7 @@
 {
   "name": "@jarmonie/desktop",
   "private": true,
-  "version": "2.4.0",
+  "version": "2.5.0",
   "productName": "Jar'Monie Caisse",
   "description": "Caisse électronique Jar'Monie",
   "author": "Jar'Monie",

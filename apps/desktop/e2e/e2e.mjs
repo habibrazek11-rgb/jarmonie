@@ -126,7 +126,7 @@ try {
   await win.locator('.pager-btn[aria-label="Page 1"]').click();
   const navLabels = await win.locator('.nav-item').allInnerTexts();
   check('Navigation filtrée par permissions (ni « Produits », « Revenus » ni « Utilisateurs » pour un caissier)',
-    !navLabels.some((t) => t.includes('Produits') || t.includes('Revenus') || t.includes('Catégories') || t.includes('Utilisateurs') || t.includes('Paramètres')), navLabels.map((t) => t.trim()).join(', '));
+    !navLabels.some((t) => t.includes('Produits') || t.includes('Revenus') || t.includes('Matières premières') || t.includes('Utilisateurs') || t.includes('Paramètres')), navLabels.map((t) => t.trim()).join(', '));
   const nav = (label) => win.locator('.nav-item', { hasText: label }).click();
 
   // Caisse fermée : encaissement bloqué jusqu'à l'ouverture avec un fond de caisse.
@@ -162,7 +162,7 @@ try {
   await win.fill('.catalog .search input', '');
   await win.locator('.chip', { hasText: 'Confitures' }).click();
   await win.waitForTimeout(150);
-  check('Filtre catégorie « Confitures »', (await win.locator('.product').count()) === 6);
+  check('Filtre matière première « Confitures »', (await win.locator('.product').count()) === 6);
   await win.locator('.chip', { hasText: 'Tous' }).click();
 
   // Stock insuffisant (stock = 1)
@@ -461,13 +461,13 @@ try {
   await win.fill('.catalog .search input', '');
 
   // Catégories : création avec une teinte de la charte
-  await nav('Catégories');
+  await nav('Matières premières');
   await win.waitForSelector('article.cat-card');
-  check('Catégories : 10 catégories paginées (8 par page, 4 par ligne)',
+  check('Matières premières : 10 matières premières paginées (8 par page, 4 par ligne)',
     (await win.locator('article.cat-card').count()) === 8 && (await win.locator('.pager-info').innerText()).includes('sur 10')
     && new Set(await win.locator('article.cat-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))).size === 4);
   await win.screenshot({ path: join(shots, '13a-categories-page-1-1920.png') });
-  await win.locator('button', { hasText: 'Nouvelle catégorie' }).click();
+  await win.locator('button', { hasText: 'Nouvelle matière première' }).click();
   await win.fill('.modal input.input', 'Coffrets cadeaux');
   await win.locator('.swatch', { hasText: 'Doré' }).click();
   await win.waitForTimeout(200);
@@ -475,7 +475,7 @@ try {
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.cat-card[aria-label="Coffrets cadeaux"]');
   const { rows: [newCat] } = await admin.query(`SELECT color FROM categories WHERE name = 'Coffrets cadeaux'`);
-  check('Catégories : création enregistrée en base (teinte dorée)', newCat?.color === 'gold');
+  check('Matières premières : création enregistrée en base (teinte dorée)', newCat?.color === 'gold');
   await win.waitForTimeout(200);
   await win.screenshot({ path: join(shots, '13-categories-1920.png') });
 

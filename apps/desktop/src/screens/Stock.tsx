@@ -97,7 +97,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
       <div className="split">
         <div className="page-body">
           <div className="stats" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <div className="card stat"><div className="k"><Icon name="stocks" size={14} />{byCategory ? 'Catégories suivies' : 'Produits suivis'}</div><div className="v num">{levels.length}</div></div>
+            <div className="card stat"><div className="k"><Icon name="stocks" size={14} />{byCategory ? 'Matières premières suivies' : 'Produits suivis'}</div><div className="v num">{levels.length}</div></div>
             <button className="card stat" style={{ textAlign: 'left', cursor: 'pointer' }} onClick={() => setFilter('bas')}>
               <div className="k" style={{ color: 'var(--jm-warning)' }}><Icon name="alert" size={14} />Stock bas</div><div className="v num">{low}</div>
             </button>
@@ -108,12 +108,12 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
           <div className="toolbar">
             <div className="seg" role="group" aria-label="Stock affiché">
               {(['produits', 'categories'] as const).map((v) => (
-                <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setSelectedId(null); setQ(''); setFilter('tous'); }}>{v === 'produits' ? 'Produits' : 'Catégories'}</button>
+                <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setSelectedId(null); setQ(''); setFilter('tous'); }}>{v === 'produits' ? 'Produits' : 'Matières premières'}</button>
               ))}
             </div>
             <div className="search" style={{ flex: 1, maxWidth: 380, minWidth: 140 }}>
               <Icon name="search" className="lead" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher" aria-label="Filtrer" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={byCategory ? 'Rechercher une matière première' : 'Rechercher'} aria-label="Filtrer" />
             </div>
             <div className="seg" role="group" aria-label="Filtre de stock">
               <button aria-pressed={filter === 'tous'} onClick={() => setFilter('tous')}>Tous</button>
@@ -123,7 +123,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
           </div>
           {byCategory ? (
           <table className="table">
-            <thead><tr><th>Catégorie</th><th className="right">Quantité</th><th className="right">Seuil</th><th>État</th>{canWrite && <th aria-label="Actions" />}</tr></thead>
+            <thead><tr><th>Matière première</th><th className="right">Quantité</th><th className="right">Seuil</th><th>État</th>{canWrite && <th aria-label="Actions" />}</tr></thead>
             <tbody>
               {catList.map((c) => (
                 <tr key={c.id} className="clickable" aria-selected={selectedId === c.id} onClick={() => setSelectedId(selectedId === c.id ? null : c.id)}>
@@ -134,7 +134,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
                   {canWrite && <td className="right"><button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setAdjust({ category: c }); }}><Icon name="plus" size={16} />Mouvement</button></td>}
                 </tr>
               ))}
-              {!catList.length && <tr><td colSpan={5}><div className="empty">Aucune catégorie dans cette vue.</div></td></tr>}
+              {!catList.length && <tr><td colSpan={5}><div className="empty">Aucune matière première dans cette vue.</div></td></tr>}
             </tbody>
           </table>
           ) : (<>

@@ -38,7 +38,7 @@ export function ProductProfile({ product: p, onClose, onEdit, onDelete }: { prod
         <div className="product-profile-photo"><Photo src={p.imageUrl} alt={fullName(p)} /></div>
         <div className="stack">
           <div className="profile-id">
-            <span className="cell-sub admin-meta"><span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans catégorie'}{!p.active && <span className="badge neutral">Retiré de la vente</span>}</span>
+            <span className="cell-sub admin-meta"><span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans matière première'}{!p.active && <span className="badge neutral">Retiré de la vente</span>}</span>
             <h2>{p.name}</h2>
             <span className="cell-sub num">{[p.variant, p.sku, p.barcode].filter(Boolean).join(' · ')}</span>
           </div>
@@ -130,7 +130,7 @@ export function DeleteProduct({ product: p, onClose, onDone }: { product: Produc
             ? 'Vos tickets et vos revenus en dépendent. Retirez-le plutôt de la vente : il disparaît de la caisse et reste dans Produits → Inactifs.'
             : 'Vos tickets et vos revenus en dépendent. Il est déjà retiré de la vente.'}</div></div>
       ) : (
-        <p style={{ margin: 0 }}>Le produit, sa photo et son historique de stock seront supprimés définitivement.{p.categories.some((c) => c.drawn > 0) && ' Le stock utilisé revient dans ses catégories.'}</p>
+        <p style={{ margin: 0 }}>Le produit, sa photo et son historique de stock seront supprimés définitivement.{p.categories.some((c) => c.drawn > 0) && ' Le stock utilisé revient dans ses matières premières.'}</p>
       )}
       {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}
     </Modal>

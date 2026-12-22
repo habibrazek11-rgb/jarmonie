@@ -137,7 +137,7 @@ export function RevenueScreen() {
 
             <div className="rev-grid" style={{ gridTemplateColumns: '1fr 1fr 0.8fr' }}>
               <section className="card chart-card">
-                <h2>Par catégorie</h2>
+                <h2>Par matière première</h2>
                 <div className="chart-sub">Chiffre d’affaires et quantités</div>
                 {r.byCategory.length === 0 ? <div className="empty" style={{ padding: 16 }}>Aucune vente.</div>
                   : r.byCategory.map((c) => (

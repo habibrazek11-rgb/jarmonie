@@ -4,6 +4,10 @@ import { can, LEAVE_KINDS, type BoardEmployee, type Employee, type HrAccount, ty
 import { hashPassword, requirePermission, verifyPassword } from './auth.js';
 import { isUniqueViolation, withTransaction, type Pool, type PoolClient } from './db.js';
 import { ApiError } from './errors.js';
+import { getPayrollSettings, logEntryChange, workedSql } from './payroll.js';
+
+type Schedule = Awaited<ReturnType<typeof getPayrollSettings>>['schedule'];
+const scheduleOf = async (db: Pool | PoolClient) => (await getPayrollSettings(db)).schedule;
 
 type Row = Record<string, any>;
 
@@ -21,8 +25,9 @@ const rowToEmployee = (r: Row): Employee => ({
   payRate: r.pay_rate_millimes, hasPin: !!r.pin_hash, active: r.active, note: r.note,
 });
 
-const ENTRY_SELECT = `
-  SELECT t.*, coalesce(floor(extract(epoch FROM t.clock_out - t.clock_in) / 60), 0)::int AS minutes, e.name AS employee_name, u.display_name AS user_name
+/** Pointages avec leurs minutes travaillées, pause de midi retirée (horaires des paramètres de paie). */
+const entrySelect = (s: Schedule) => `
+  SELECT t.*, coalesce(${workedSql('t.clock_in', 't.clock_out', s)}, 0)::int AS minutes, e.name AS employee_name, u.display_name AS user_name
   FROM time_entries t JOIN employees e ON e.id = t.employee_id LEFT JOIN users u ON u.id = t.user_id`;
 const rowToEntry = (r: Row): TimeEntry => ({
   id: r.id, employeeId: r.employee_id, employeeName: r.employee_name, clockIn: iso(r.clock_in)!, clockOut: iso(r.clock_out),
@@ -78,13 +83,14 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
 
   // ---------- Pointage ----------
   const board = async (): Promise<BoardEmployee[]> => {
+    const sched = await scheduleOf(pool);
     const { rows } = await pool.query(
       `SELECT e.id, e.name, e.position, e.pin_hash IS NOT NULL AS has_pin,
               (SELECT t.clock_in FROM time_entries t
                 WHERE t.employee_id = e.id AND t.clock_out IS NULL AND NOT t.forgotten AND t.clock_in > now() - ${STALE}) AS open_since,
               (SELECT max(t.clock_in) FROM time_entries t
                 WHERE t.employee_id = e.id AND t.clock_out IS NULL AND (t.forgotten OR t.clock_in <= now() - ${STALE})) AS forgotten_since,
-              (SELECT coalesce(sum(floor(extract(epoch FROM coalesce(t.clock_out, now()) - t.clock_in) / 60)), 0)::int FROM time_entries t
+              (SELECT coalesce(sum(${workedSql('t.clock_in', 'coalesce(t.clock_out, now())', sched)}), 0)::int FROM time_entries t
                 WHERE t.employee_id = e.id AND NOT t.forgotten AND (t.clock_in AT TIME ZONE 'Africa/Tunis')::date = ${TODAY}
                   AND (t.clock_out IS NOT NULL OR t.clock_in > now() - ${STALE})) AS minutes,
               (SELECT l.kind FROM leaves l WHERE l.employee_id = e.id AND ${TODAY} BETWEEN l.from_day AND l.to_day LIMIT 1) AS leave
@@ -214,8 +220,10 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
     return withTransaction(pool, async (c) => {
       const e = await lockEmployee(c, id);
       const { rows: [{ used }] } = await c.query(
-        `SELECT EXISTS (SELECT 1 FROM time_entries WHERE employee_id = $1) OR EXISTS (SELECT 1 FROM leaves WHERE employee_id = $1) AS used`, [id]);
-      if (used) throw new ApiError('CONFLICT', `${e.name} a déjà des pointages ou des congés : décochez « Dans l’équipe » au lieu de supprimer la fiche.`);
+        `SELECT EXISTS (SELECT 1 FROM time_entries WHERE employee_id = $1) OR EXISTS (SELECT 1 FROM leaves WHERE employee_id = $1)
+             OR EXISTS (SELECT 1 FROM pay_operations WHERE employee_id = $1) OR EXISTS (SELECT 1 FROM attendance_days WHERE employee_id = $1)
+             OR EXISTS (SELECT 1 FROM hr_corrections WHERE employee_id = $1) OR EXISTS (SELECT 1 FROM salary_payments WHERE employee_id = $1) AS used`, [id]);
+      if (used) throw new ApiError('CONFLICT', `${e.name} a déjà des pointages, des congés ou des opérations de paie : décochez « Dans l’équipe » au lieu de supprimer la fiche.`);
       await c.query('DELETE FROM employees WHERE id = $1', [id]);
       return { ok: true };
     });
@@ -225,8 +233,9 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
   app.get('/hr/entries', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'hr.manage');
     const q = z.object({ month }).parse(req.query);
+    const sched = await scheduleOf(pool);
     const { rows } = await pool.query(
-      `${ENTRY_SELECT} WHERE t.clock_in >= ($1::date)::timestamp AT TIME ZONE 'Africa/Tunis'
+      `${entrySelect(await scheduleOf(pool))} WHERE t.clock_in >= ($1::date)::timestamp AT TIME ZONE 'Africa/Tunis'
          AND t.clock_in < ($1::date + interval '1 month') AT TIME ZONE 'Africa/Tunis'
        ORDER BY t.clock_in DESC LIMIT 2000`,
       [`${q.month}-01`],
@@ -234,7 +243,8 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
     return { entries: rows.map(rowToEntry) };
   });
 
-  const saveEntry = async (userId: number, b: z.infer<typeof entryBody>, id: number | null) => {
+  const saveEntry = async (user: FastifyRequest['user'], b: z.infer<typeof entryBody>, id: number | null) => {
+    const userId = user.id;
     const from = Date.parse(b.clockIn);
     const to = b.clockOut === null ? null : Date.parse(b.clockOut);
     if (Math.max(from, to ?? 0) > Date.now() + 60_000) throw new ApiError('VALIDATION', 'Un pointage ne peut pas être dans le futur.');
@@ -249,16 +259,19 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
           [b.employeeId, id ?? 0, b.clockIn, b.clockOut],
         );
         if (clash) throw new ApiError('CONFLICT', 'Ce pointage chevauche un autre pointage de la même personne.');
+        const before = id === null ? null : (await c.query('SELECT * FROM time_entries WHERE id = $1 AND employee_id = $2', [id, b.employeeId])).rows[0];
+        if (id !== null && !before) throw new ApiError('NOT_FOUND', 'Pointage introuvable.');
         const { rows: [r] } = id === null
           ? await c.query(
-            `INSERT INTO time_entries (employee_id, clock_in, clock_out, note, user_id, corrected) VALUES ($1, $2, $3, $4, $5, true) RETURNING id`,
+            `INSERT INTO time_entries (employee_id, clock_in, clock_out, note, user_id, corrected) VALUES ($1, $2, $3, $4, $5, true) RETURNING *`,
             [b.employeeId, b.clockIn, b.clockOut, b.note, userId])
           : await c.query(
             `UPDATE time_entries SET clock_in = $2, clock_out = $3, note = $4, user_id = $5, corrected = true, forgotten = false
-             WHERE id = $6 AND employee_id = $1 RETURNING id`,
+             WHERE id = $6 AND employee_id = $1 RETURNING *`,
             [b.employeeId, b.clockIn, b.clockOut, b.note, userId, id]);
         if (!r) throw new ApiError('NOT_FOUND', 'Pointage introuvable.');
-        return rowToEntry((await c.query(`${ENTRY_SELECT} WHERE t.id = $1`, [r.id])).rows[0]);
+        await logEntryChange(c, user, b.employeeId, before ?? null, r, b.note);
+        return rowToEntry((await c.query(`${entrySelect(await scheduleOf(c))} WHERE t.id = $1`, [r.id])).rows[0]);
       });
     } catch (e) {
       if (isUniqueViolation(e, 'time_entries_single_open')) throw new ApiError('CONFLICT', 'Cette personne a déjà un pointage en cours.');
@@ -268,19 +281,24 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
 
   app.post('/hr/entries', { onRequest: auth }, async (req, reply) => {
     requirePermission(req.user, 'hr.manage');
-    return reply.status(201).send({ entry: await saveEntry(req.user.id, entryBody.parse(req.body), null) });
+    return reply.status(201).send({ entry: await saveEntry(req.user, entryBody.parse(req.body), null) });
   });
 
   app.put('/hr/entries/:id', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'hr.manage');
-    return { entry: await saveEntry(req.user.id, entryBody.parse(req.body), idParam.parse(req.params).id) };
+    return { entry: await saveEntry(req.user, entryBody.parse(req.body), idParam.parse(req.params).id) };
   });
 
   app.delete('/hr/entries/:id', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'hr.manage');
-    const { rowCount } = await pool.query('DELETE FROM time_entries WHERE id = $1', [idParam.parse(req.params).id]);
-    if (!rowCount) throw new ApiError('NOT_FOUND', 'Pointage introuvable.');
-    return { ok: true };
+    const { id } = idParam.parse(req.params);
+    const { reason } = z.object({ reason: text(200) }).parse(req.query);
+    return withTransaction(pool, async (c) => {
+      const { rows: [r] } = await c.query('DELETE FROM time_entries WHERE id = $1 RETURNING *', [id]);
+      if (!r) throw new ApiError('NOT_FOUND', 'Pointage introuvable.');
+      await logEntryChange(c, req.user, r.employee_id, r, null, reason);
+      return { ok: true };
+    });
   });
 
   // ---------- Congés et absences ----------
@@ -319,11 +337,12 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
   app.get('/hr/month', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'hr.manage');
     const q = z.object({ month }).parse(req.query);
+    const sched = await scheduleOf(pool);
     const { rows } = await pool.query(
       `WITH m AS (SELECT $1::date AS d1, ($1::date + interval '1 month')::date AS d2),
             t AS (SELECT t.*, (t.clock_in AT TIME ZONE 'Africa/Tunis')::date AS day FROM time_entries t),
             w AS (SELECT t.employee_id, count(DISTINCT t.day) FILTER (WHERE t.clock_out IS NOT NULL)::int AS days,
-                         coalesce(sum(floor(extract(epoch FROM t.clock_out - t.clock_in) / 60)), 0)::int AS minutes,
+                         coalesce(sum(${workedSql('t.clock_in', 't.clock_out', sched)}), 0)::int AS minutes,
                          count(*) FILTER (WHERE t.clock_out IS NULL AND (t.forgotten OR t.clock_in <= now() - ${STALE}))::int AS to_fix
                   FROM t, m WHERE t.day >= m.d1 AND t.day < m.d2 GROUP BY t.employee_id),
             l AS (SELECT l.employee_id, l.kind, sum(least(l.to_day, m.d2 - 1) - greatest(l.from_day, m.d1) + 1)::int AS days

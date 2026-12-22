@@ -174,7 +174,7 @@ describe.skipIf(!LOCAL && !TEST_URL)('Club Jar’Monie et retours', () => {
       expect((await till().post(`/sales/${sale.id}/returns`, { idempotencyKey: uuid(), lines: [{ lineId: sale.lines[0]!.id, quantity: 1 }], method: 'especes', restock: true, reason: 'x', expectedRefund: 10_000 })).statusCode).toBe(403);
     });
 
-    it('stock des catégories : rendu s’il est prélevé à la vente, gardé avec l’article sinon', async () => {
+    it('stock des matières premières : rendu s’il est prélevé à la vente, gardé avec l’article sinon', async () => {
       const cat = (await admin().post('/categories', { name: 'Miel vrac', unit: 'g', stock: 10_000 })).json().category;
       const make = async (sku: string, extra: object) => (await admin().post('/products', { sku, name: sku, price: 10_000, categories: [{ categoryId: cat.id, quantity: 100 }], ...extra })).json().product as Product;
       const onSale = await make('PREP', { trackStock: false });

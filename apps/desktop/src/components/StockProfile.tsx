@@ -19,7 +19,7 @@ export function StockProfile({ p, moves, onClose, onAdjust }: {
         {p.imageUrl && <button className="profile-btn zoom" onClick={() => setZoom(true)}><Icon name="eye" size={16} />Voir en entier</button>}
       </div>
       <div className="profile-id">
-        <span className="cell-sub admin-meta"><span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans catégorie'}</span>
+        <span className="cell-sub admin-meta"><span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans matière première'}</span>
         <h2>{p.name}</h2>
         <span className="cell-sub num">{[p.variant, p.sku, p.barcode].filter(Boolean).join(' · ')}</span>
       </div>

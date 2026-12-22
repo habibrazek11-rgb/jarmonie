@@ -147,6 +147,8 @@ img { max-width: 100%; }
   font-size: .7rem; font-weight: 600; letter-spacing: .01em; cursor: pointer; position: relative; flex: none;
   transition: background .15s, color .15s;
 }
+/* Libellé long (« Matières premières ») : deux lignes serrées, même hauteur de bouton. */
+.nav-label { display: block; max-width: 74px; line-height: 1.08; text-align: center; }
 .nav-item:hover { background: rgba(250, 248, 242, .09); color: #fff; }
 .nav-item:focus-visible { box-shadow: inset 0 0 0 2px var(--jm-gold); }
 .nav-item[aria-current='page'] { background: var(--jm-ivory); color: var(--jm-olive-dark); z-index: 1; }
@@ -852,6 +854,74 @@ body:has(.modal):not(:has(.ticket-preview)) .toast:not(:last-child) { display: n
 .team-card[data-in] { border-color: var(--jm-olive); background: var(--jm-olive-50); }
 .month-nav strong { min-width: 130px; text-align: center; text-transform: capitalize; }
 .push-right { margin-left: auto; }
+
+/* ---------- Paie et planning ---------- */
+/* ---------- Paie et présence : une page simple par employé ---------- */
+.pay-help { display: flex; align-items: center; gap: 8px; color: var(--jm-ink-muted); margin: 0 0 12px; }
+.pay-people { display: flex; flex-direction: column; gap: 10px; }
+.pay-person {
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 16px; width: 100%;
+  padding: 14px 18px; text-align: left; cursor: pointer; font: inherit; color: inherit; min-height: 76px;
+}
+.pay-person:hover { border-color: var(--jm-olive); box-shadow: var(--shadow-1); }
+.pay-person:focus-visible { outline: 3px solid var(--jm-olive-dark); outline-offset: 2px; }
+.pay-person-name { display: flex; flex-direction: column; font-weight: 700; font-size: 1.08rem; }
+.pay-person-name small, .pay-person-amount small { font-weight: 500; font-size: .85rem; color: var(--jm-ink-muted); }
+.pay-person-amount { display: flex; flex-direction: column; align-items: flex-end; }
+.pay-person-amount strong { font-size: 1.3rem; }
+.pay-big { font-size: 1.2rem; }
+.pay-top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+.pay-top .btn-lg { width: 100%; justify-content: center; min-height: 64px; font-size: 1.12rem; }
+.pay-hero { padding: 20px 24px; background: var(--jm-olive-50); border-color: var(--jm-olive); }
+.pay-hero-k { font-size: .9rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--jm-olive-dark); }
+.pay-hero-v { font-size: 2.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin: 2px 0 12px; }
+.pay-hero-v small { font-size: 1.1rem; font-weight: 700; color: var(--jm-ink-muted); }
+.pay-lines { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; font-size: 1.02rem; }
+.pay-lines dt { color: var(--jm-ink-muted); }
+.pay-lines dd { margin: 0; text-align: right; font-weight: 650; }
+.pay-note { margin: 10px 0 0; font-size: .85rem; color: var(--jm-ink-muted); }
+.pay-week { padding: 6px 0 0; overflow: hidden; }
+.pay-week > header { padding: 8px 18px 10px; border-bottom: 1px solid var(--jm-line); }
+.pay-days { display: flex; flex-direction: column; }
+.pay-day {
+  display: grid; grid-template-columns: 210px 170px 70px 1fr auto; align-items: center; gap: 14px;
+  padding: 9px 18px; min-height: 52px; border-bottom: 1px solid var(--jm-line);
+}
+.pay-day:last-child { border-bottom: 0; }
+.pay-day.out { background: #faf8f2; color: var(--jm-ink-muted); }
+.pay-day.out .badge { opacity: .7; }
+.pay-day-name { font-weight: 650; white-space: nowrap; }
+.pay-day-name::first-letter { text-transform: uppercase; }
+.pay-day-times { display: flex; flex-direction: column; gap: 2px; }
+.pay-day-hours { font-weight: 700; text-align: right; }
+.pay-day-state { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pay-day-state small { font-size: .78rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-ops { display: flex; flex-direction: column; gap: 8px; }
+.pay-op { display: grid; grid-template-columns: 100px 160px 1fr auto; align-items: center; gap: 14px; padding: 12px 18px; }
+.pay-op.voided { opacity: .6; }
+.pay-op.voided .pay-op-amount { text-decoration: line-through; }
+.pay-op-amount { font-size: 1.1rem; }
+.pay-op-text { display: flex; flex-direction: column; }
+.pay-op-text small { font-size: .82rem; color: var(--jm-ink-muted); }
+.pay-details { padding: 0; }
+.pay-details > summary { padding: 14px 18px; cursor: pointer; font-weight: 700; list-style-position: inside; }
+.pay-details[open] > summary { border-bottom: 1px solid var(--jm-line); }
+.pay-details > :not(summary) { margin: 14px 18px; }
+.pay-h2 { margin: 0 0 10px; font-size: 1.15rem; }
+.pay-kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; }
+.pay-kv dt { color: var(--jm-ink-muted); }
+.pay-kv dd { margin: 0; text-align: right; }
+.pay-pending { margin: 6px 0 0; padding-left: 18px; }
+.pay-pending li + li { margin-top: 4px; }
+.pay-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.pay-choices .pay-method { min-height: 72px; }
+.pay-entry { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: start; }
+.pay-entry .btn-icon { margin-top: 30px; }
+.input-lg { min-height: 54px; font-size: 1.25rem; font-weight: 700; }
+.pay-schedule { display: grid; grid-template-columns: 130px 130px auto 130px; gap: 8px 12px; align-items: center; justify-content: start; }
+.text-warning { color: var(--jm-warning); }
+.table tfoot td { padding: 10px 14px; border-top: 1px solid var(--jm-line-strong); background: #f6f3ec; }
+.table tr.inactive td { color: var(--jm-ink-muted); }
 @media (max-height: 780px) { .nav-item { min-height: 44px; } .nav { padding-block: 8px; } }
 
 /* ---------- Catégories d'un produit et quantités consommées ---------- */
@@ -1018,3 +1088,26 @@ button.club-bar:hover { background: var(--jm-olive-50); }
 .alert-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--jm-olive-50); color: var(--jm-olive-dark); }
 .alert-row[data-kind='cadeau'] .alert-icon { background: var(--jm-gold-50); }
 .alert-row[data-kind='echec'] .alert-icon { background: var(--jm-danger-bg); color: var(--jm-danger); }
+.pay-person { grid-template-columns: auto 1fr auto auto; }
+.pay-person-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 150px; }
+.pay-totals { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+.pay-totals strong { margin-left: 8px; }
+.pay-top .pay-mark { border: 2px dashed var(--jm-olive); color: var(--jm-olive-dark); background: var(--jm-white); }
+.pay-paid-card > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+
+/* ---------- Ventes en attente (au plus 3) ---------- */
+.cart-head { flex-wrap: wrap; }
+/* Bouton sur sa propre ligne, sous le titre : toujours visible, sans pousser la corbeille hors du panier. */
+.cart-head .park-btn { order: 10; flex: 1 0 100%; margin-left: 0; justify-content: center; white-space: nowrap; }
+.parked-bar { padding: 10px 14px; background: var(--jm-info-bg); border-bottom: 1px solid var(--jm-line); display: flex; flex-direction: column; gap: 8px; }
+.parked-title { font-size: .82rem; font-weight: 700; color: var(--jm-info); }
+.parked-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.parked-sale {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; min-height: 58px; text-align: left;
+  border: 2px solid var(--jm-info); border-radius: var(--radius); background: var(--jm-white); color: var(--jm-ink); cursor: pointer; font: inherit;
+}
+.parked-sale:hover { background: #f4f8fc; }
+.parked-sale:focus-visible { outline: 3px solid var(--jm-olive-dark); outline-offset: 2px; }
+.parked-sale strong { font-size: .92rem; }
+.parked-sale span { font-size: .82rem; white-space: nowrap; }
+.parked-sale small { font-size: .75rem; color: var(--jm-ink-muted); }

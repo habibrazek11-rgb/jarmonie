@@ -37,7 +37,7 @@ try {
   for (const p of photos) writeFileSync(join(out, 'photos', p.name), p.bytes);
   writeFileSync(join(out, 'catalogue.json'), JSON.stringify({ categories, products, productCategories, shop }, null, 1));
   const active = products.filter((p) => p.active);
-  console.log(`✔ Catalogue copié : ${categories.length} catégories, ${products.length} produits, ${photos.length} photo(s).`);
+  console.log(`✔ Catalogue copié : ${categories.length} matières premières, ${products.length} produits, ${photos.length} photo(s).`);
   console.log(`  À compléter : ${active.filter((p) => p.price_millimes <= 0).length} sans prix, ${active.filter((p) => p.track_stock && p.stock <= 0).length} sans stock.`);
 } finally {
   await pool.end();

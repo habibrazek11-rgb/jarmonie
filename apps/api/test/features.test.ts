@@ -4,7 +4,7 @@ import { api, setup, TEST_URL, uuid, type TestCtx } from './helpers.js';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis' }).format(new Date());
 
-describe.skipIf(!TEST_URL)('Sessions, caisse, catégories et revenus', () => {
+describe.skipIf(!TEST_URL)('Sessions, caisse, matières premières et revenus', () => {
   let ctx: TestCtx;
   let product: Product; // 5,000 TND, stock 50
   let cat: Category;
@@ -140,7 +140,7 @@ describe.skipIf(!TEST_URL)('Sessions, caisse, catégories et revenus', () => {
   });
 
   // ---------- Catégories ----------
-  describe('catégories', () => {
+  describe('matières premières', () => {
     it('création, modification, réordonnancement', async () => {
       const a = api(ctx, 'admin');
       const b = (await a.post('/categories', { name: 'Épices', color: 'sage' })).json().category as Category;
@@ -164,7 +164,7 @@ describe.skipIf(!TEST_URL)('Sessions, caisse, catégories et revenus', () => {
       expect(all.find((c) => c.id === d.id)).toMatchObject({ active: false });
     });
 
-    it('suppression refusée si la catégorie contient des produits ; caissier interdit', async () => {
+    it('suppression refusée si la matière première contient des produits ; caissier interdit', async () => {
       const a = api(ctx, 'admin');
       const used = await a.del(`/categories/${cat.id}`);
       expect(used.statusCode).toBe(409);
@@ -175,7 +175,7 @@ describe.skipIf(!TEST_URL)('Sessions, caisse, catégories et revenus', () => {
       expect((await a.del(`/categories/${empty.id}`)).statusCode).toBe(404);
     });
 
-    it('les produits exposent la teinte de leur catégorie', async () => {
+    it('les produits exposent la teinte de leur matière première', async () => {
       const p = (await api(ctx, 'caissier').get('/products/by-barcode/84001053')).json().product as Product;
       expect(p.categoryColor).toBe('gold');
     });
@@ -183,7 +183,7 @@ describe.skipIf(!TEST_URL)('Sessions, caisse, catégories et revenus', () => {
 
   // ---------- Revenus ----------
   describe('revenus', () => {
-    it('tableau de bord : totaux, répartition, jours, catégories, produits', async () => {
+    it('tableau de bord : totaux, répartition, jours, matières premières, produits', async () => {
       const r = await api(ctx, 'admin').get(`/reports/revenue?from=${today()}&to=${today()}`);
       expect(r.statusCode, r.body).toBe(200);
       const rep = r.json().report as RevenueReport;

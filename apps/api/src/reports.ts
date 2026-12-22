@@ -52,7 +52,7 @@ export async function revenueReport(pool: Pool, from: string, to: string): Promi
       p,
     ),
     pool.query(
-      `SELECT coalesce(c.name, 'Sans catégorie') AS name, c.color, sum(l.line_total_millimes)::bigint AS total, sum(l.quantity)::int AS quantity
+      `SELECT coalesce(c.name, 'Sans matière première') AS name, c.color, sum(l.line_total_millimes)::bigint AS total, sum(l.quantity)::int AS quantity
        FROM sale_lines l JOIN sales s ON s.id = l.sale_id
        LEFT JOIN products pr ON pr.id = l.product_id LEFT JOIN categories c ON c.id = pr.category_id
        WHERE ${RANGE} GROUP BY c.name, c.color ORDER BY total DESC`,

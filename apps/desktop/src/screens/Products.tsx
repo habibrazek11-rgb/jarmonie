@@ -87,7 +87,7 @@ export function ProductsScreen() {
                   <span className="cell-title">{p.name}</span>
                   <span className="cell-sub">{[p.variant, p.sku].filter(Boolean).join(' · ')}</span>
                   <span className="cell-sub admin-meta">
-                    <span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans catégorie'}
+                    <span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans matière première'}
                     {p.barcode && <><Icon name="barcode" size={13} /><span className="num">{p.barcode}</span></>}
                   </span>
                   <div className="product-foot">
@@ -195,7 +195,7 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
       const c = s.categories.find((x) => x.id === l.categoryId)!;
       const effect = stockEffect(l, c, l.quantity, product, { items, draw: f.drawOnStock && f.trackStock });
       if (effect && effect.left < 0) {
-        return setError(`Stock de « ${c.name} » insuffisant : il reste ${formatQty(effect.stock, c.unit ?? l.unit ?? null)}, il faut ${formatQty(effect.take, c.unit ?? l.unit ?? null)}. Diminuez la quantité en stock, réapprovisionnez la catégorie ou choisissez « À chaque vente ».`);
+        return setError(`Stock de « ${c.name} » insuffisant : il reste ${formatQty(effect.stock, c.unit ?? l.unit ?? null)}, il faut ${formatQty(effect.take, c.unit ?? l.unit ?? null)}. Diminuez la quantité en stock, réapprovisionnez la matière première ou choisissez « À chaque vente ».`);
       }
     }
     if (photoBusy) return setError('Patientez : la photo est en cours d’envoi.');
@@ -218,11 +218,11 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
         const r = await call<{ product: Product }>('PUT', `/products/${product.id}`, body);
         s.patchProduct(r.product);
         if (links.some((l) => l.unit || l.stock !== undefined)) await s.reloadCatalog();
-        toast('success', used(links) ? 'Produit mis à jour, stock des catégories à jour.' : 'Produit mis à jour.');
+        toast('success', used(links) ? 'Produit mis à jour, stock des matières premières à jour.' : 'Produit mis à jour.');
       } else {
         await call('POST', '/products', { ...body, initialStock: f.initialStock ?? 0 });
         await s.reloadCatalog();
-        toast('success', used(links) ? 'Produit créé, stock des catégories à jour.' : 'Produit créé.');
+        toast('success', used(links) ? 'Produit créé, stock des matières premières à jour.' : 'Produit créé.');
       }
       onClose();
     } catch (e) {
@@ -297,7 +297,7 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
           <label className="check"><input type="checkbox" checked={f.trackStock} onChange={(e) => set('trackStock', e.target.checked)} />Suivre le stock du produit</label>
           <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} />Proposé à la vente</label>
         </div>
-        {!f.trackStock && <span className="field-hint">Préparé à la demande : seul le stock des catégories limite la vente.</span>}
+        {!f.trackStock && <span className="field-hint">Préparé à la demande : seul le stock des matières premières limite la vente.</span>}
         {product && <span className="field-hint">Le stock se modifie depuis l’écran Stocks (réapprovisionnement, ajustement, inventaire) afin d’être tracé.</span>}
         {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}
         <button hidden />

@@ -84,10 +84,10 @@ try {
   await call(a, 'POST', '/products', { sku: 'PC1', name: 'Café du poste 1', price: 3000, initialStock: 9 });
   await b.fill('.page .search input', 'PC1');
   check('Produit créé sur le poste 1 : visible sur le poste 2 sans rien toucher', ...(await sees(b, 'Café du poste 1')));
-  await nav(a, 'Catégories');
+  await nav(a, 'Matières premières');
   await a.fill('.page input', 'Glaces'); // liste paginée : la nouvelle catégorie est en dernière page
   await call(b, 'POST', '/categories', { name: 'Glaces du poste 2', color: 'ink' });
-  check('Catégorie créée sur le poste 2 : visible sur le poste 1', ...(await sees(a, 'Glaces du poste 2')));
+  check('Matière première créée sur le poste 2 : visible sur le poste 1', ...(await sees(a, 'Glaces du poste 2')));
 
   await nav(a, 'Historique');
   await nav(b, 'Utilisateurs');
@@ -194,9 +194,9 @@ try {
   const expected = [
     ['Caisse', 'caisse', ['Achat de lait', 'Sessions de caisse', 'Attendu en caisse']],
     ['Historique', 'ventes', ['Ticket;Date;Caissier;Paiement;Articles;Total TND', 'E2E-0001', 'E2E-0450', 'Amine']],
-    ['Revenus', 'revenus', ['Par jour', 'Par catégorie', 'Meilleures ventes', 'Par caissier', 'Par heure']],
+    ['Revenus', 'revenus', ['Par jour', 'Par matière première', 'Meilleures ventes', 'Par caissier', 'Par heure']],
     ['Produits', 'produits', ['Référence;Code-barres;Produit', '"=""0012345678905"""', `"'=1+1;""piège"""`, ';12,500;']],
-    ['Catégories', 'categories', ['N°;Catégorie;Produits', 'Glaces du poste 2']],
+    ['Matières premières', 'categories', ['N°;Matière première;Produits', 'Glaces du poste 2']],
     ['Stocks', 'stocks-produits', ['Stock des produits', 'Mouvements de stock', 'Café renommé']],
     ['Personnel', `personnel-${month}`, ['Sami Test', '"=""+216 20 123 456"""', 'Heures du mois', 'Congés et absences']],
     ['Utilisateurs', 'utilisateurs', ['AMINE', 'Administrateur', 'Sessions ouvertes']],

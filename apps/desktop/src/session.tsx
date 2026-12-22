@@ -6,6 +6,10 @@ export type Route = 'vente' | 'caisse' | 'historique' | 'revenus' | 'club' | 'pr
 
 /** Ligne du panier : conservée par la session tant que la vente n'est pas encaissée. */
 export interface CartLine { productId: number; qty: number }
+/** Vente mise en attente : le client est parti chercher un article, on sert le suivant puis on la reprend. */
+export interface ParkedSale { id: number; lines: CartLine[]; discount: Discount; customer: ClubLookup | null; parkedAt: string }
+/** Nombre de ventes en attente en même temps. */
+export const MAX_PARKED = 3;
 
 export interface Session {
   user: User;
@@ -40,6 +44,9 @@ export interface Session {
   customer: ClubLookup | null;
   setCustomer: Dispatch<SetStateAction<ClubLookup | null>>;
   refreshCustomer: () => Promise<void>;
+  /** Ventes en attente (au plus MAX_PARKED) : survivent aux changements d'écran, vidées à la déconnexion. */
+  parked: ParkedSale[];
+  setParked: Dispatch<SetStateAction<ParkedSale[]>>;
   go: (r: Route) => void;
   logout: () => void;
 }

@@ -87,6 +87,13 @@ export function CampaignsTab({ loader }: { loader: Loader }) {
   );
 }
 
+/** Parties du modèle à compléter : une case simple par partie, au lieu de corriger le texte. */
+const BLANKS: Record<string, { label: string; placeholder?: string; date?: boolean }> = {
+  '[nom du produit]': { label: 'Quel produit ?', placeholder: 'Exemple : huile d’olive au citron' },
+  '[votre offre]': { label: 'Quelle offre ?', placeholder: 'Exemple : −20 % sur les confitures' },
+  '[date]': { label: 'Jusqu’à quand ?', date: true },
+};
+
 function CampaignForm({ campaign, onClose, onSaved }: { campaign: Campaign | null; onClose: () => void; onSaved: (c: Campaign) => void }) {
   const { settings: shop } = useSession();
   const [f, setF] = useState({
@@ -96,6 +103,9 @@ function CampaignForm({ campaign, onClose, onSaved }: { campaign: Campaign | nul
   const [later, setLater] = useState(f.sendOn > today());
   const [more, setMore] = useState(false);
   const [optOut, setOptOut] = useState('');
+  const [fills, setFills] = useState<Record<string, string>>({});
+  const blanks = Object.keys(BLANKS).filter((b) => f.body.includes(b));
+  const body = blanks.reduce((t, b) => { const v = fills[b]?.trim(); return v ? t.replaceAll(b, () => (BLANKS[b]!.date ? dateOnly(v) : v)) : t; }, f.body);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { call<{ settings: ClubSettings }>('GET', '/club/settings').then((r) => setOptOut(r.settings.optOutText), () => undefined); }, []);
@@ -106,22 +116,28 @@ function CampaignForm({ campaign, onClose, onSaved }: { campaign: Campaign | nul
     if (!f.channels.length) return setError('Choisissez au moins un canal.');
     if (f.channels.includes('email') && !f.subject.trim()) return setError('Indiquez l’objet de l’email.');
     if (!f.body.trim()) return setError('Écrivez le message.');
-    if (blankIn(f.body)) return setError(`Dans le message, remplacez ${blankIn(f.body)} par votre texte.`);
+    const missing = blanks.find((b) => !fills[b]?.trim());
+    if (missing) {
+      document.querySelector<HTMLInputElement>(`[name="blank-${blanks.indexOf(missing)}"]`)?.focus();
+      return setError(`Remplissez la case « ${BLANKS[missing]!.label} »`);
+    }
+    if (blankIn(body)) return setError(`Dans le message, remplacez ${blankIn(body)} par votre texte.`);
     if (!f.sendOn || f.sendOn < today()) return setError('Choisissez une date à partir d’aujourd’hui.');
     setBusy(true);
     try {
-      onSaved((await call<{ campaign: Campaign }>(campaign ? 'PUT' : 'POST', campaign ? `/club/campaigns/${campaign.id}` : '/club/campaigns', { ...f, name: f.name.trim() || OCCASION_LABELS[f.occasion], subject: f.channels.includes('email') ? f.subject : null })).campaign);
+      onSaved((await call<{ campaign: Campaign }>(campaign ? 'PUT' : 'POST', campaign ? `/club/campaigns/${campaign.id}` : '/club/campaigns', { ...f, body, name: f.name.trim() || OCCASION_LABELS[f.occasion], subject: f.channels.includes('email') ? f.subject : null })).campaign);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   };
   return (
     <Modal title="1. Écrire le message" wide onClose={onClose} locked={busy}
-      footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={busy} onClick={() => void save()}>Continuer<Icon name="arrowRight" size={18} /></button></>}>
+      footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={busy} onClick={() => void save()}>Choisir les clients<Icon name="arrowRight" size={18} /></button></>}>
       {campaign?.status === 'validee' && <div className="notice warning"><Icon name="alert" />Après ce changement, il faudra choisir à nouveau les clients.</div>}
       <div className="campaign-form">
         <div className="stack">
           <div className="field"><span>C’est pour quoi ?</span><div className="chips" role="group" aria-label="Occasion">{OCCASIONS.map((o) => <button key={o} className="chip" aria-pressed={f.occasion === o} onClick={() => pickOccasion(o)}>{OCCASION_LABELS[o]}</button>)}</div></div>
+          {blanks.map((b, i) => <label key={b} className="field"><span>{BLANKS[b]!.label}</span><input className="input" name={`blank-${i}`} type={BLANKS[b]!.date ? 'date' : 'text'} min={BLANKS[b]!.date ? today() : undefined} maxLength={120} placeholder={BLANKS[b]!.placeholder} value={fills[b] ?? ''} onChange={(e) => { setError(''); setFills((x) => ({ ...x, [b]: e.target.value })); }} /></label>)}
           <label className="field"><span>Votre message</span><textarea className="textarea" name="body" rows={5} maxLength={1000} value={f.body} onChange={(e) => set({ body: e.target.value })} /></label>
-          <span className="field-hint">Laissez {'{prenom}'} et {'{boutique}'} : ils sont remplacés tout seuls.</span>
+          <span className="field-hint">{blanks.length ? 'Le texte est déjà écrit : remplissez seulement les cases au-dessus.' : 'Le prénom du client s’ajoute tout seul.'}</span>
           <div className="field"><span>Quand l’envoyer ?</span><div className="row" style={{ flexWrap: 'wrap' }}>
             <div className="seg" role="group" aria-label="Quand l’envoyer"><button aria-pressed={!later} onClick={() => { setLater(false); set({ sendOn: today() }); }}>Aujourd’hui</button><button aria-pressed={later} onClick={() => setLater(true)}>Un autre jour</button></div>
             {later && <input className="input num" style={{ width: 'auto' }} type="date" name="sendOn" aria-label="Jour d’envoi" min={today()} value={f.sendOn} onChange={(e) => set({ sendOn: e.target.value })} />}</div></div>
@@ -132,7 +148,7 @@ function CampaignForm({ campaign, onClose, onSaved }: { campaign: Campaign | nul
             <span className="field-hint">Un seul message par client : WhatsApp, sinon SMS, sinon email.</span>
             {f.channels.includes('email') && <label className="field"><span>Titre de l’email</span><input className="input" name="subject" value={f.subject} maxLength={120} onChange={(e) => set({ subject: e.target.value })} /></label>}</>}
         </div>
-        <div className="stack"><div className="form-title">Le client va lire</div><div className="bubble">{renderMessage(f.body, { firstName: 'Amira', shopName: shop.shopName, phone: shop.phone, optOut })}</div></div>
+        <div className="stack"><div className="form-title">Le client va lire</div><div className="bubble">{renderMessage(body, { firstName: 'Amira', shopName: shop.shopName, phone: shop.phone, optOut })}</div></div>
       </div>
       {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}
     </Modal>

@@ -13,7 +13,7 @@ Poste Windows (Electron)  ──HTTPS──▶  API Jar'Monie (Node.js / Fastify
 | `apps/api` | API TypeScript (Fastify, pg, zod), migrations SQL, scripts d'administration, tests d'intégration |
 | `packages/shared` | Calculs monétaires en millimes, permissions, types partagés |
 | `assets/brand` | Logotype extrait du fichier source, pictogramme bocal, icônes |
-| `docs/captures` | Captures générées par le test de bout en bout (1366 × 768 et 1920 × 1080) |
+| `docs/captures` | Captures générées sur le poste par les tests de bout en bout (non versionnées, recréées à chaque test) |
 | `release/windows/Setup.exe` | Installateur Windows x64 |
 
 ## 1. Lancement local
@@ -122,7 +122,7 @@ Particularités de construction :
 | `F8` / `Ctrl+P` | Imprimer le ticket — `N` : nouvelle vente |
 | `Ctrl+Suppr` | Vider le panier |
 | `Page préc.` / `Page suiv.` | Page précédente / suivante de la grille de vente |
-| `Alt+1…9`, `Alt+0` | Vente, Caisse, Historique, Revenus, Club, Produits, Catégories, Stocks, Personnel, Utilisateurs (selon les droits) |
+| `Alt+1…9`, `Alt+0` | Vente, Caisse, Historique, Revenus, Club, Produits, Matières premières, Stocks, Personnel, Utilisateurs (selon les droits) |
 
 **Télécharger** (administrateur, tous les écrans sauf Vente) : PDF ou CSV pour Excel, avec le filtre et la période affichés. Mouvements de stock : les 500 plus récents ; sessions de caisse : les 200 plus récentes.
 
@@ -134,7 +134,7 @@ Particularités de construction :
 
 **Rôles** (contrôlés par l'API, l'interface ne fait que les refléter) :
 - *Caissier* (utilisateur) : vente, remise plafonnée (10 % par défaut, réglable), ouverture / clôture de la caisse et mouvements d'espèces, consultation des stocks et de l'historique, réimpression.
-- *Administrateur* : en plus, catalogue, prix et **catégories**, mouvements de stock, **revenus**, **historique des caisses et rapports Z**, **sessions ouvertes**, informations du ticket, utilisateurs, remise non plafonnée.
+- *Administrateur* : en plus, catalogue, prix et **matières premières**, mouvements de stock, **revenus**, **historique des caisses et rapports Z**, **sessions ouvertes**, informations du ticket, utilisateurs, remise non plafonnée.
 - *Autorisations* : dans **Utilisateurs**, l'administrateur coche ce que chaque caissier peut faire. Sans réglage, le caissier garde les droits ci-dessus. Comptes, sessions et sauvegardes restent réservés aux administrateurs. Changer les autorisations ferme les sessions du compte.
 
 **Sessions de connexion** : chaque connexion ouvre une session côté serveur (table `auth_sessions`, 12 h, nom du poste). « Se déconnecter » (menu des initiales en bas de la barre) ferme réellement la session : le jeton devient inutilisable. L'administrateur voit les sessions ouvertes dans **Utilisateurs → Sessions ouvertes** et peut en fermer une à distance. Changer le mot de passe, le rôle ou désactiver un compte ferme ses sessions.
@@ -144,11 +144,11 @@ Particularités de construction :
 2. *En cours* : espèces attendues calculées par le serveur (fond + ventes espèces + entrées − sorties), ventes espèces / carte, meilleures ventes, **entrées** et **sorties d'espèces** avec motif (une sortie ne peut dépasser les espèces présentes). Rapport X imprimable.
 3. *Clôture* : comptage par coupures du dinar (billets 50 → 5 DT, pièces 5 DT → 10 millimes) ou montant total ; l'écart compté − attendu s'affiche en direct. Le serveur fige les espèces attendues, puis le **rapport Z** est affiché et imprimable sur le ticket 80 mm. L'historique des sessions et de leurs écarts est réservé à l'administrateur.
 
-**Revenus** (administrateur) : chiffre d'affaires et évolution par rapport à la période précédente, nombre de ventes, panier moyen, remises, entrées / sorties d'espèces, chiffre d'affaires par jour et par heure, répartition espèces / carte, par catégorie, meilleures ventes et par caissier. Périodes : aujourd'hui, 7 jours, 30 jours, mois en cours, 12 mois ou dates libres (366 jours au plus).
+**Revenus** (administrateur) : chiffre d'affaires et évolution par rapport à la période précédente, nombre de ventes, panier moyen, remises, entrées / sorties d'espèces, chiffre d'affaires par jour et par heure, répartition espèces / carte, par matière première, meilleures ventes et par caissier. Périodes : aujourd'hui, 7 jours, 30 jours, mois en cours, 12 mois ou dates libres (366 jours au plus).
 
 **Utilisateurs** (administrateur) : liste des comptes avec rôle, statut (connecté / hors ligne / désactivé), dernière activité et nombre de ventes ; création, modification (nom, identifiant, rôle, mot de passe), désactivation / réactivation et suppression. L'API garantit qu'il reste toujours au moins un administrateur actif et refuse de supprimer son propre compte. Un compte qui a déjà des ventes, mouvements de stock ou de caisse ne peut pas être supprimé (traçabilité) : il se désactive. Changer le mot de passe ou le rôle, ou désactiver un compte, ferme ses sessions.
 
-**Catégories** (administrateur) : création, renommage, teinte prise dans la charte (olive, doré, sauge, sable, anthracite), ordre d'affichage des filtres de vente, masquage à la vente, suppression d'une catégorie vide. La teinte colore la puce de filtre et le liseré des cartes produit.
+**Matières premières** (administrateur) : création, renommage, teinte prise dans la charte (olive, doré, sauge, sable, anthracite), ordre d'affichage des filtres de vente, masquage à la vente, suppression d'une matière première vide. La teinte colore la puce de filtre et le liseré des cartes produit.
 
 **Catalogue initial** : les 56 références et codes-barres Code 128 (84001001 à 84001056) de « JarMonie_codes_barres_56_produits » sont importés **sans prix ni stock**. `npm run db:seed` ajoute les manquants sans rien écraser, puis vérifie que les 56 codes-barres du PDF sont bien en base. Ils restent invendables (« Prix à définir », « Rupture ») jusqu'à la saisie d'un prix et d'un stock. **Saisie rapide** : un administrateur qui touche un de ces produits dans l'écran de vente ouvre une fenêtre « prix de vente + quantité reçue » ; à l'enregistrement, le prix est mis à jour, la quantité est tracée comme réapprovisionnement dans **Stocks**, et le produit est ajouté au panier. Un caissier voit seulement le message « prix à définir par un administrateur ». Les prix et stocks se gèrent aussi dans **Produits** et **Stocks → Mouvement**.
 
@@ -168,15 +168,23 @@ Particularités de construction :
 
 **Ticket de réduction** : quand le client présente son ticket, le bouton « Ticket de réduction −10 % » de la fenêtre d'encaissement applique la remise. Elle remplace une remise déjà saisie (pas de cumul) et figure sur le ticket imprimé. Taux réglable dans **Boutique et ticket** (0 : bouton masqué), contrôlé par le serveur et indépendant du plafond caissier.
 
-**Stocks en direct** : les quantités et les mouvements se mettent à jour seuls après chaque vente, y compris faite sur un autre poste (au plus 10 s). L'écran **Catégories** a une recherche et des filtres (stock bas, rupture, non suivi, masquées).
+**Stocks en direct** : les quantités et les mouvements se mettent à jour seuls après chaque vente, y compris faite sur un autre poste (au plus 10 s). L'écran **Matières premières** a une recherche et des filtres (stock bas, rupture, non suivi, masquées).
 
-**Stock des catégories et des produits** : dès que des articles entrent en stock (création du produit, réapprovisionnement), ce qu'ils utilisent est retiré du stock de leurs catégories ; un inventaire à la baisse, une quantité par article diminuée ou la suppression du produit le rendent. La vente ne retire alors que l'article, jamais la catégorie une seconde fois. La fiche affiche le stock de chaque catégorie après enregistrement et refuse une quantité impossible. Réglage par produit, « À l'entrée en stock » ou « À chaque vente » ; un produit dont le stock n'est pas suivi (préparé à la demande) est toujours retiré à la vente.
+**Stock des matières premières et des produits** : dès que des articles entrent en stock (création du produit, réapprovisionnement), ce qu'ils utilisent est retiré du stock de leurs matières premières ; un inventaire à la baisse, une quantité par article diminuée ou la suppression du produit le rendent. La vente ne retire alors que l'article, jamais la matière première une seconde fois. La fiche affiche le stock de chaque matière première après enregistrement et refuse une quantité impossible. Réglage par produit, « À l'entrée en stock » ou « À chaque vente » ; un produit dont le stock n'est pas suivi (préparé à la demande) est toujours retiré à la vente.
 
-**Alertes de stock** (produits et catégories ; une catégorie est aussi en rupture quand il ne reste plus de quoi vendre un seul article ; seuil proposé à 20 % du premier stock) : la cloche de la barre de navigation compte les produits en vente (avec un prix) en stock bas ou en rupture ; la liste ouvre le produit dans **Stocks**. Un message s'affiche au moment où un produit atteint son seuil ou tombe à 0. Le seuil se règle dans la fiche du produit (5 par défaut).
+**Alertes de stock** (produits et matières premières ; une matière première est aussi en rupture quand il ne reste plus de quoi vendre un seul article ; seuil proposé à 20 % du premier stock) : la cloche de la barre de navigation compte les produits en vente (avec un prix) en stock bas ou en rupture ; la liste ouvre le produit dans **Stocks**. Un message s'affiche au moment où un produit atteint son seuil ou tombe à 0. Le seuil se règle dans la fiche du produit (5 par défaut).
 
-**Stock des catégories** : une catégorie peut avoir une unité (g, kg, ml, L, pièce ou un nom libre) et son propre stock, avec un seuil d'alerte. Un produit peut appartenir à **plusieurs catégories** ; pour chacune, sa fiche indique la quantité **consommée par article vendu**, proposée d'après la contenance (« 250 g » → 250 g). L'unité et le stock d'une catégorie qui n'en a pas encore peuvent être saisis directement dans la fiche produit. Chaque vente retire cette quantité du stock de chaque catégorie, et une pièce du stock du produit. La vente est refusée si une catégorie n'a plus assez. Pour un article préparé à la demande, décochez « Suivre le stock du produit » : seules les catégories limitent la vente. Réapprovisionnement : bouton **Stock** d'une catégorie, ou **Stocks → Catégories**. La première catégorie choisie est la principale (teinte, statistiques de revenus).
+**Stock des matières premières** : une matière première peut avoir une unité (g, kg, ml, L, pièce ou un nom libre) et son propre stock, avec un seuil d'alerte. Un produit peut appartenir à **plusieurs matières premières** ; pour chacune, sa fiche indique la quantité **consommée par article vendu**, proposée d'après la contenance (« 250 g » → 250 g). L'unité et le stock d'une matière première qui n'en a pas encore peuvent être saisis directement dans la fiche produit. Chaque vente retire cette quantité du stock de chaque matière première, et une pièce du stock du produit. La vente est refusée si une matière première n'a plus assez. Pour un article préparé à la demande, décochez « Suivre le stock du produit » : seules les matières premières limitent la vente. Réapprovisionnement : bouton **Stock** d'une matière première, ou **Stocks → Matières premières** (vue du stock des matières premières, leurs alertes et leurs mouvements). La première matière première choisie est la principale (teinte, statistiques de revenus).
 
 **Personnel** (autorisation « Gérer le personnel ») : fiches des employés (choisis dans la liste des comptes, ou écrits librement pour une personne sans compte), pointage arrivée / départ, pointages ajoutés ou corrigés à la main, congés et absences, heures du mois et salaire estimé (avant cotisations, impôts, primes et heures supplémentaires). Sans cette autorisation, l'écran s'appelle **Pointage** : chaque employé pointe avec son code personnel (5 erreurs : bloqué 5 minutes). Une arrivée sans départ depuis plus de 16 h est signalée et compte 0 h jusqu'à sa correction.
+
+**Paie et planning** (**Personnel → Paie**, ou **Équipe → Fiche**) : la fiche de chaque employé montre son salaire mensuel de base, son taux horaire et quatre rubriques par période de paie (mois) :
+- **Récapitulatif** : heures travaillées, heures couvertes par le salaire de base et hors planning, heures en congé, heures supplémentaires, majorations, primes, avances et **solde estimé = salaire de base + majorations + primes − avances**. Les calculs en attente (coefficient manquant, journée sans pointage, absence, départ oublié) sont listés avant validation.
+- **Planning et présence** : semaines du lundi au dimanche (heure de Tunis), planning prévu (8 h du lundi au samedi par défaut, congés de l'onglet Congés) et présence réelle, gardés séparés. **Corriger** une journée : heures d'arrivée et de départ, pointage oublié, qualification (travaillée, absence, congé, repos), avec un motif obligatoire.
+- **Primes et avances** (administrateur seulement) : montant, date, période de paie, motif ou note, auteur. Une correction ou une annulation garde l'opération d'origine visible avec sa raison.
+- **Corrections** : historique des pointages ajoutés, modifiés ou supprimés et des journées qualifiées (avant, après, motif, auteur, date).
+
+Calcul (**Paramètres de paie**, administrateur) : taux horaire normal = (salaire mensuel de base / 4) / 8. Congé prévu travaillé × 1,5 (heure déjà payée par le salaire : seule la majoration est ajoutée). Au-delà de 48 h dans la semaine, seules les heures qui dépassent sont supplémentaires, payées en entier au coefficient choisi ; tant qu'il n'est pas fixé, leur montant reste « à configurer ». Une heure à la fois en congé et au-delà de 48 h reçoit une seule majoration, la plus élevée. Montants exacts au millime. Les retenues pour absence ne sont pas appliquées (règle à confirmer). La paie est réservée à l'administrateur (autorisation jamais accordable) ; le planning et les corrections suivent « Gérer le personnel ».
 
 **Encaissement carte** : le montant se saisit sur le terminal externe ; la caissière confirme dans l'application après acceptation (n° d'autorisation facultatif).
 
@@ -184,7 +192,7 @@ Particularités de construction :
 
 **Mon profil** (menu des initiales) : activité du compte et changement de son propre mot de passe (l'actuel est exigé ; les autres postes sont déconnectés). Le nom affiché, imprimé sur les tickets, n'est modifiable que par un administrateur.
 
-**Photos produits** (administrateur, **Produits → Créer / Modifier → Photo du produit**) : choix du fichier, aperçu, progression de l'envoi, remplacement ou retrait, message en cas d'échec avec « Réessayer ». La photo n'est associée qu'à l'enregistrement de la fiche : en cas de remplacement, l'ancienne reste affichée et stockée jusqu'à ce que la nouvelle soit enregistrée en base, puis elle est supprimée d'UploadThing. Les photos s'affichent dans **Produits** et dans la grille de **Vente** ; sans photo, le bocal Jar'Monie est affiché. Les **Catégories** ont le même champ photo (**Créer / Modifier → Photo de la catégorie**) : elle s'affiche sur la carte de la catégorie (4 par ligne, 8 par page) et dans les filtres de **Vente**. Dans **Stocks**, chaque produit a sa vignette ; un clic ouvre son profil (photo, stock, seuil, prix, valeur, historique) et « Voir en entier » montre la photo non rognée.
+**Photos produits** (administrateur, **Produits → Créer / Modifier → Photo du produit**) : choix du fichier, aperçu, progression de l'envoi, remplacement ou retrait, message en cas d'échec avec « Réessayer ». La photo n'est associée qu'à l'enregistrement de la fiche : en cas de remplacement, l'ancienne reste affichée et stockée jusqu'à ce que la nouvelle soit enregistrée en base, puis elle est supprimée d'UploadThing. Les photos s'affichent dans **Produits** et dans la grille de **Vente** ; sans photo, le bocal Jar'Monie est affiché. Les **Matières premières** ont le même champ photo (**Créer / Modifier → Photo de la matière première**) : elle s'affiche sur la carte de la matière première (4 par ligne, 8 par page) et dans les filtres de **Vente**. Dans **Stocks**, chaque produit a sa vignette ; un clic ouvre son profil (photo, stock, seuil, prix, valeur, historique) et « Voir en entier » montre la photo non rognée.
 
 ### Lecteur de codes-barres SYBLE
 
@@ -231,7 +239,7 @@ npm run typecheck        # shared, API, renderer, processus principal Electron
 npm test                 # unitaires (montants) + intégration API sur PostgreSQL réel (TEST_DATABASE_URL)
 npm run test:e2e         # application compilée pilotée par Playwright : ouverture de caisse → scan → panier →
                          # encaissement → stock → ticket → historique, perte de réponse réseau et reprise,
-                         # déconnexion serveur, catégories, sortie d'espèces, clôture et rapport Z, revenus,
+                         # déconnexion serveur, matières premières, sortie d'espèces, clôture et rapport Z, revenus,
                          # pagination 4 par ligne, panier conservé entre les écrans, saisie rapide prix/stock, utilisateurs,
                          # lecteur simulé (zéros initiaux, inconnu, Tab, sans suffixe, AZERTY), saisie manuelle, photos
 node apps/desktop/e2e/postes.mjs   # deux postes sur le même serveur (après build:api et build:desktop)
@@ -254,7 +262,7 @@ Variables centralisées dans `apps/desktop/src/styles.css`, contrastes vérifié
 | Anthracite (texte, montants) | `#272A21` | 13,7:1 sur ivoire |
 | Beige clair (séparateurs) | `#E7E2D5` | contour des champs `#8E8977` (≥ 3:1) |
 
-Mise en page : barre de navigation olive foncé à filet doré, onglet actif « découpé » dans le fond ivoire, titres en serif (Cambria) précédés d'un surtitre doré à losange, tuiles vedettes en dégradé olive. Teintes de catégorie dérivées de la charte : olive `#4F5B21`, doré `#AE8C47`, sauge `#7F8A55`, sable `#B3A785`, anthracite `#272A21`.
+Mise en page : barre de navigation olive foncé à filet doré, onglet actif « découpé » dans le fond ivoire, titres en serif (Cambria) précédés d'un surtitre doré à losange, tuiles vedettes en dégradé olive. Teintes de matière première dérivées de la charte : olive `#4F5B21`, doré `#AE8C47`, sauge `#7F8A55`, sable `#B3A785`, anthracite `#272A21`.
 
 Typographie : Inter (intégrée, utilisable hors ligne), chiffres tabulaires pour les prix et totaux. Chaque statut associe une couleur à une icône et un libellé (« ✓ 12 en stock », « ⚠ 3 restants », « ✕ Rupture »).
 

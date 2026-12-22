@@ -17,6 +17,7 @@ import { checkout, checkoutSchema, loadSale } from './sales.js';
 import { getSettings, saveSettings, settingsSchema } from './settings.js';
 import { cashReport, listCashSessions, loadCashSession } from './cash.js';
 import { registerHr } from './hr.js';
+import { registerPayroll } from './payroll.js';
 import { registerClub } from './club.js';
 import { messagingFromEnv, type MessagingConfig } from './messaging.js';
 import { createReturn, returnSchema } from './returns.js';
@@ -68,7 +69,7 @@ const productBody = z.object({
   categoryId: z.number().int().positive().nullish().transform((v) => v ?? null),
   /** Toutes les catégories, la principale en premier. Absent : inchangées (ou categoryId seule). */
   categories: z.array(z.object({ categoryId: z.number().int().positive(), quantity: z.number().int().min(0).max(100_000_000).default(0), unit: unitField, stock: z.number().int().min(0).max(MAX_QTY).optional() }))
-    .max(20).refine((l) => new Set(l.map((x) => x.categoryId)).size === l.length, 'Catégorie choisie deux fois').optional(),
+    .max(20).refine((l) => new Set(l.map((x) => x.categoryId)).size === l.length, 'Matière première choisie deux fois').optional(),
   price: z.number().int().min(0).max(1_000_000_000),
   trackStock: z.boolean().default(true),
   /** Stock des catégories : prélevé à l'entrée en stock (true) ou à chaque vente (false). Absent : inchangé. */
@@ -370,14 +371,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const b = categoryBody.parse(req.body);
     const category = await withTransaction(pool, async (c) => {
       const { rows: [cur] } = await c.query('SELECT unit, stock, low_stock_threshold FROM categories WHERE id = $1 FOR NO KEY UPDATE', [id]);
-      if (!cur) throw new ApiError('NOT_FOUND', 'Catégorie introuvable.');
+      if (!cur) throw new ApiError('NOT_FOUND', 'Matière première introuvable.');
       const unit: string | null = b.unit === undefined ? cur.unit : b.unit;
       const before = (cur.stock ?? 0) as number;
       const stock: number | null = b.stock === undefined ? cur.stock : b.stock;
       const converted = !sameMeasure(cur.unit, unit);
       if (stock !== cur.stock) requirePermission(req.user, 'stock.write');
       // 5 pièces ne font pas 5 g : le stock doit être ressaisi dans la nouvelle unité.
-      if (converted && before > 0 && b.stock === undefined) throw new ApiError('VALIDATION', 'L’unité change : indiquez aussi le stock de la catégorie dans la nouvelle unité.');
+      if (converted && before > 0 && b.stock === undefined) throw new ApiError('VALIDATION', 'L’unité change : indiquez aussi le stock de la matière première dans la nouvelle unité.');
       await c.query(
         'UPDATE categories SET name = $1, color = $2, active = $3, unit = $5, stock = $6, low_stock_threshold = $7 WHERE id = $4',
         [b.name, b.color, b.active, id, unit, stock, b.lowStockThreshold ?? cur.low_stock_threshold],
@@ -388,7 +389,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         if (after > 0) await traceCategory(c, id, after, after, 'inventaire', unit, req.user.id, before > 0 ? 'Changement d’unité' : null);
         await c.query('UPDATE product_categories SET quantity = 0, drawn = 0 WHERE category_id = $1', [id]);
       } else if (after !== before) {
-        await traceCategory(c, id, after - before, after, 'inventaire', unit, req.user.id, stock === null ? 'Stock de la catégorie non suivi' : null);
+        await traceCategory(c, id, after - before, after, 'inventaire', unit, req.user.id, stock === null ? 'Stock de la matière première non suivi' : null);
       }
       if (b.applyUnit) await fillQuantities(c, id, unit);
       if (b.photoUploadId) await attachPhoto(c, 'category', id, b.photoUploadId, req.user.id);
@@ -416,13 +417,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const { id } = idParam.parse(req.params);
     await withTransaction(pool, async (c) => {
       const { rows } = await c.query('SELECT id FROM categories WHERE id = $1 FOR UPDATE', [id]);
-      if (!rows[0]) throw new ApiError('NOT_FOUND', 'Catégorie introuvable.');
+      if (!rows[0]) throw new ApiError('NOT_FOUND', 'Matière première introuvable.');
       const { rows: [{ count }] } = await c.query('SELECT count(*)::int AS count FROM product_categories WHERE category_id = $1', [id]);
       if (count > 0) {
-        throw new ApiError('CONFLICT', `Cette catégorie contient ${count} produit${count > 1 ? 's' : ''} : déplacez-les ou désactivez la catégorie.`);
+        throw new ApiError('CONFLICT', `Cette matière première contient ${count} produit${count > 1 ? 's' : ''} : déplacez-les ou désactivez la matière première.`);
       }
       const { rows: [{ sold }] } = await c.query('SELECT EXISTS (SELECT 1 FROM stock_movements WHERE category_id = $1 AND sale_id IS NOT NULL) AS sold', [id]);
-      if (sold) throw new ApiError('CONFLICT', 'Des ventes ont déjà utilisé le stock de cette catégorie : masquez-la au lieu de la supprimer.');
+      if (sold) throw new ApiError('CONFLICT', 'Des ventes ont déjà utilisé le stock de cette matière première : masquez-la au lieu de la supprimer.');
       await queueCurrentPhoto(c, 'category', id, 'supprimee');
       await c.query('DELETE FROM stock_movements WHERE category_id = $1', [id]);
       await c.query('DELETE FROM categories WHERE id = $1', [id]);
@@ -621,7 +622,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       note: z.string().trim().max(200).nullish(),
       /** Produit : prélève ou rend aussi le stock des catégories. Absent : oui, sauf pour un ajustement (casse, perte). */
       updateCategories: z.boolean().optional(),
-    }).refine((x) => !x.productId !== !x.categoryId, 'Choisissez un produit ou une catégorie').parse(req.body);
+    }).refine((x) => !x.productId !== !x.categoryId, 'Choisissez un produit ou une matière première').parse(req.body);
     const next = (current: number, unit: string | null) => {
       const n = b.mode === 'set' ? b.value : current + b.value;
       if (n < 0) throw new ApiError('INSUFFICIENT_STOCK', `Le stock ne peut pas devenir négatif (stock actuel : ${formatQty(current, unit)}).`);
@@ -632,7 +633,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const id = b.categoryId;
       const category = await withTransaction(pool, async (c) => {
         const { rows: [cur] } = await c.query('SELECT stock, unit FROM categories WHERE id = $1 FOR NO KEY UPDATE', [id]);
-        if (!cur) throw new ApiError('NOT_FOUND', 'Catégorie introuvable.');
+        if (!cur) throw new ApiError('NOT_FOUND', 'Matière première introuvable.');
         // Premier mouvement d'une catégorie non suivie : son stock commence à 0.
         const stock = next(cur.stock ?? 0, cur.unit);
         if (stock === cur.stock) throw new ApiError('VALIDATION', 'Aucun changement de stock.');
@@ -849,6 +850,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   registerHr(app, pool, auth);
+  registerPayroll(app, pool, auth);
   registerClub(app, pool, auth, !!opts.disableRateLimit, opts.messaging ?? (() => messagingFromEnv({})));
 
   // ---------- Paramètres boutique ----------

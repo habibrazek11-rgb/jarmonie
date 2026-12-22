@@ -23,7 +23,7 @@ if (positionals.length !== 1) {
 const backup = readBackup(readFileSync(resolve(process.env.INIT_CWD ?? '.', positionals[0]!)));
 const pool = createPool({ connectionString: requireEnv('DATABASE_URL'), schema: process.env.DATABASE_SCHEMA || undefined, max: 2 });
 try {
-  const shown = { users: 'Comptes', categories: 'Catégories', products: 'Produits', sales: 'Ventes', stock_movements: 'Mouvements de stock', employees: 'Employés' };
+  const shown = { users: 'Comptes', categories: 'Matières premières', products: 'Produits', sales: 'Ventes', stock_movements: 'Mouvements de stock', employees: 'Employés' };
   console.log(`Sauvegarde du ${new Date(backup.createdAt).toLocaleString('fr-FR')}\n`);
   for (const [t, label] of Object.entries(shown)) {
     const { rows: [r] } = await pool.query(`SELECT count(*)::int AS n FROM ${t}`);

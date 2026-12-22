@@ -47,7 +47,7 @@ try {
   await api('POST', '/cash/open', { openingFloat: 100000 });
   const { sale } = await api('POST', '/sales', { idempotencyKey: crypto.randomUUID(), lines: [{ productId: product.id, quantity: 2 }], discount: { type: 'none' }, payment: { method: 'especes', cashReceived: 20000 }, expectedTotal: 14000 });
   const old = await state();
-  check('Ancienne version : catégories sans stock', (await api('GET', '/categories')).categories.every((c) => !('stock' in c)), await app.evaluate(({ app: a }) => a.getVersion()));
+  check('Ancienne version : matières premières sans stock', (await api('GET', '/categories')).categories.every((c) => !('stock' in c)), await app.evaluate(({ app: a }) => a.getVersion()));
   await app.close();
 
   await open(after);
@@ -59,7 +59,7 @@ try {
   check('Conservé à l’identique : ticket de vente', same(sale, kept), kept.ticketNumber);
   check('Produits existants : toujours comptés à la pièce', now.products.every((p) => p.unit === null && p.unitQuantity === 1));
   check('Nouvelles fonctions présentes : personnel', (await win.locator('.nav-item', { hasText: 'Personnel' }).count()) === 1 && (await api('GET', '/hr/board')).employees.length === 0);
-  check('Chaque produit garde sa catégorie, aucune consommation ajoutée', now.products.every((p) => (p.categories[0]?.categoryId ?? null) === p.categoryId && p.categories.every((c) => c.quantity === 0)) && now.categories.every((c) => c.stock === null));
+  check('Chaque produit garde sa matière première, aucune consommation ajoutée', now.products.every((p) => (p.categories[0]?.categoryId ?? null) === p.categoryId && p.categories.every((c) => c.quantity === 0)) && now.categories.every((c) => c.stock === null));
   const r = await api('POST', '/sales', { idempotencyKey: crypto.randomUUID(), lines: [{ productId: product.id, quantity: 1 }], discount: { type: 'coupon', value: 10 }, payment: { method: 'carte' }, expectedTotal: 6300 });
   check('Vente avec ticket de réduction sur les anciennes données', r.sale.discountLabel === 'Ticket de réduction 10 %', r.sale.ticketNumber);
 } catch (e) { failed++; console.error('✘ Interrompu :', e.message); } finally {

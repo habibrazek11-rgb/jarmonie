@@ -93,7 +93,7 @@ export function rowToMovement(r: Row): StockMovement {
     id: r.id,
     productId: r.product_id,
     categoryId: r.category_id,
-    productName: r.category_id ? `Catégorie ${r.movement_category}` : [r.product_name, r.product_variant].filter(Boolean).join(' — '),
+    productName: r.category_id ? `Matière première ${r.movement_category}` : [r.product_name, r.product_variant].filter(Boolean).join(' — '),
     delta: r.delta,
     unit: r.unit,
     reason: r.reason,

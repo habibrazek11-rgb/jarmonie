@@ -3,7 +3,7 @@ import {
   categoryUse, computeTotals, formatAmount, formatDT, formatQty, formatTND, itemsFromCategory, itemsIn, itemsPossible, pointsBlocks, pointsOf, smallUnit,
   type ClubLookup, type Discount, type InsufficientStockDetail, type Product, type Sale, type ShopSettings,
 } from '@jarmonie/shared';
-import { useSession, type CartLine } from '../session';
+import { MAX_PARKED, useSession, type CartLine, type ParkedSale } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
 import { Photo, Thumb } from '../components/Photo';
@@ -247,6 +247,34 @@ export function PosScreen() {
     setModal({ kind: 'checkout' });
   }, [lines.length, s.online, s.cash, toast]);
 
+  // ---------- Ventes en attente ----------
+  // Le client est parti chercher un article : on met sa vente de côté, on sert le suivant, puis on la reprend.
+  const { parked, setParked } = s;
+  const parkedTotal = (p: ParkedSale) => p.lines.reduce((t, l) => t + (byId.get(l.productId)?.price ?? 0) * l.qty, 0);
+  const parkedCount = (p: ParkedSale) => p.lines.reduce((n, l) => n + l.qty, 0);
+  const snapshot = (): ParkedSale => ({ id: Date.now(), lines: cart, discount: s.discount, customer, parkedAt: new Date().toISOString() });
+  const park = () => {
+    if (!cart.length) return toast('info', 'Le panier est vide : rien à mettre en attente.');
+    if (parked.length >= MAX_PARKED) return toast('warning', `Déjà ${MAX_PARKED} ventes en attente : reprenez-en une d’abord.`);
+    setParked((p) => [...p, snapshot()]);
+    clearSale();
+    toast('success', 'Vente mise en attente. Vous pouvez servir le client suivant.');
+  };
+  const resume = (id: number) => {
+    const p = parked.find((x) => x.id === id);
+    if (!p) return;
+    // Panier en cours non vide : il prend la place de la vente reprise (échange), rien n'est perdu.
+    setParked((list) => (cart.length ? list.map((x) => (x.id === id ? snapshot() : x)) : list.filter((x) => x.id !== id)));
+    setCart(p.lines);
+    setDiscount(p.discount);
+    s.setCustomer(p.customer);
+    setWarnings({});
+    toast('success', cart.length ? 'Vente reprise. La vente qui était en cours est mise en attente à sa place.' : 'Vente reprise.');
+    setTimeout(focusScan, 0);
+  };
+  const parkRef = useRef(park);
+  parkRef.current = park;
+
   // Raccourcis clavier de l'écran de vente.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -254,6 +282,7 @@ export function PosScreen() {
       if (e.key === 'F3' || (e.ctrlKey && e.key.toLowerCase() === 'f')) { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       else if (e.key === 'F4') { e.preventDefault(); setModal({ kind: 'manual' }); }
       else if (e.key === 'F6') { e.preventDefault(); setModal({ kind: 'customer' }); }
+      else if (e.key === 'F8') { e.preventDefault(); parkRef.current(); }
       else if (e.key === 'F9') { e.preventDefault(); if (lines.length) setModal({ kind: 'discount' }); }
       else if (e.key === 'F12' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); openCheckout(); }
       else if (e.ctrlKey && e.key === 'Delete') { e.preventDefault(); if (lines.length) setModal({ kind: 'clear' }); }
@@ -331,7 +360,7 @@ export function PosScreen() {
             </button>
             </div>
           </div>
-          <div className="chips" role="group" aria-label="Filtrer par catégorie">
+          <div className="chips" role="group" aria-label="Filtrer par matière première">
             <button className="chip" aria-pressed={category === null} onClick={() => setCategory(null)}>
               Tous<span className="count">{sellable.length}</span>
             </button>
@@ -386,6 +415,10 @@ export function PosScreen() {
           <h2>Vente en cours</h2>
           <span className="count num">{itemCount} article{itemCount > 1 ? 's' : ''}</span>
           {s.cash && <span className="till-pill" title={`Caisse ouverte par ${s.cash.openedBy}`} aria-label="Caisse ouverte"><span className="dot" />Ouverte</span>}
+          <button className="btn btn-sm park-btn" disabled={!lines.length || parked.length >= MAX_PARKED} onClick={park}
+            title={parked.length >= MAX_PARKED ? `Déjà ${MAX_PARKED} ventes en attente` : 'Mettre la vente de côté pour servir le client suivant (F8)'}>
+            <Icon name="clock" size={16} />Mettre en attente
+          </button>
           <button className="btn btn-ghost btn-sm btn-icon" disabled={!lines.length} onClick={() => setModal({ kind: 'clear' })} title="Vider le panier (Ctrl+Suppr)" aria-label="Vider le panier">
             <Icon name="trash" size={18} />
           </button>
@@ -394,6 +427,20 @@ export function PosScreen() {
           <div className="till-closed" role="status">
             <div><strong>La caisse est fermée</strong><br />Ouvrez une session avec le fond de caisse pour pouvoir encaisser.</div>
             <button className="btn btn-primary" onClick={() => s.go('caisse')}><Icon name="unlock" size={18} />Ouvrir la caisse</button>
+          </div>
+        )}
+        {parked.length > 0 && (
+          <div className="parked-bar" role="group" aria-label="Ventes en attente">
+            <span className="parked-title">En attente ({parked.length}/{MAX_PARKED}) — touchez pour reprendre</span>
+            <div className="parked-list">
+              {parked.map((p, i) => (
+                <button key={p.id} className="parked-sale" onClick={() => resume(p.id)} aria-label={`Reprendre la vente en attente ${i + 1}`}>
+                  <strong>{p.customer ? p.customer.customer.firstName : `Client ${i + 1}`}</strong>
+                  <span className="num">{parkedCount(p)} art. · {formatAmount(parkedTotal(p))}</span>
+                  <small className="num">{new Date(p.parkedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Tunis' })}</small>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         <ClubBar customer={customer} onOpen={() => setModal({ kind: 'customer' })} onClear={() => s.setCustomer(null)} />

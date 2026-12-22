@@ -62,12 +62,12 @@ export function CategoryPicker({ categories, value, onChange, variant, name, tra
   const list = (n: number) => used.map((x) => `${formatQty(x.quantity! * n, x.unit)}${x.unit ? '' : x.quantity! * n > 1 ? ' pièces' : ' pièce'} de ${x.c.name}`).join(' + ');
 
   return (
-    <section className="cat-box" aria-label="Catégories et consommation">
+    <section className="cat-box" aria-label="Matières premières et consommation">
       <header className="spread">
-        <div><strong>Catégories et consommation</strong><div className="field-hint">Touchez toutes les catégories utilisées par ce produit.</div></div>
+        <div><strong>Matières premières et consommation</strong><div className="field-hint">Touchez toutes les matières premières utilisées par ce produit.</div></div>
         <span className={`badge ${picked.length ? 'ok' : 'neutral'}`}>{picked.length} choisie{picked.length > 1 ? 's' : ''}</span>
       </header>
-      <div className="cat-picks" role="group" aria-label="Catégories du produit">
+      <div className="cat-picks" role="group" aria-label="Matières premières du produit">
         {categories.map((c) => {
           const on = value.some((l) => l.categoryId === c.id);
           return (
@@ -76,11 +76,11 @@ export function CategoryPicker({ categories, value, onChange, variant, name, tra
             </button>
           );
         })}
-        {!categories.length && <span className="field-hint">Aucune catégorie : créez-en une dans l’écran Catégories.</span>}
+        {!categories.length && <span className="field-hint">Aucune matière première : créez-en une dans l’écran Matières premières.</span>}
       </div>
       {picked.length > 0 && (
         <div className="cat-uses">
-          <div className="cat-use head" aria-hidden="true"><span>Catégorie</span><span>Consommé par article</span><span>Stock de la catégorie</span><span /></div>
+          <div className="cat-use head" aria-hidden="true"><span>Matière première</span><span>Consommé par article</span><span>Stock de la matière première</span><span /></div>
           {picked.map(({ l, c, unit, quantity }, i) => {
             const units = open(c) ? ['g', 'kg', 'ml', 'L', null] : smallUnit(c.unit) === 'g' ? ['g', 'kg'] : smallUnit(c.unit) === 'ml' ? ['ml', 'L'] : [c.unit];
             const possible = quantity ? itemsFromCategory(c.stock ?? l.stock, quantity) : Infinity;
@@ -119,7 +119,7 @@ export function CategoryPicker({ categories, value, onChange, variant, name, tra
         <footer className="cat-sum" role="status">
           {used.length > 0 && trackStock && (
             <div className="cat-when">
-              <strong id="cat-when">Quand retirer du stock des catégories ?</strong>
+              <strong id="cat-when">Quand retirer du stock des matières premières ?</strong>
               <div className="seg" role="group" aria-labelledby="cat-when">
                 <button type="button" aria-pressed={draw} onClick={() => onDraw(true)}>À l’entrée en stock</button>
                 <button type="button" aria-pressed={!draw} onClick={() => onDraw(false)}>À chaque vente</button>
@@ -129,7 +129,7 @@ export function CategoryPicker({ categories, value, onChange, variant, name, tra
           {used.length > 0 && <span><Icon name="info" size={16} />{drawing
             ? `${items > 0 ? `${plural(items, 'article')} en stock : ${list(items)}` : `Chaque article ajouté au stock utilise ${list(1)}`}. Une vente retire ensuite 1 article du produit.`
             : `Chaque vente retire ${list(1)}${trackStock ? ' + 1 article du produit' : ''}.`}</span>}
-          {picked.some(({ c, unit }) => open(c) && unit !== null) && <span className="field-hint">L’unité et le stock saisis ici seront enregistrés dans la catégorie, pour tous ses produits.</span>}
+          {picked.some(({ c, unit }) => open(c) && unit !== null) && <span className="field-hint">L’unité et le stock saisis ici seront enregistrés dans la matière première, pour tous ses produits.</span>}
         </footer>
       )}
     </section>

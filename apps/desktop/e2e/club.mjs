@@ -229,11 +229,21 @@ globalThis.fetch = async (url, init) => {
   await call(a, 'POST', '/club/customers', { firstName: 'Rim', phone: '55666777', channels: ['whatsapp'] });
   await tab(a, 'Messages');
   await btn(a, 'Nouveau message').click();
-  await btn(a, 'Continuer').click();
-  check('Texte à compléter : on ne peut pas continuer', /remplacez \[nom du produit\]/.test(await a.locator('.modal .notice.danger').innerText()));
-  await a.locator('.modal .chip', { hasText: 'Aïd' }).click();
+  await btn(a, 'Choisir les clients').click();
+  check('Texte à compléter : on ne peut pas continuer', /Remplissez la case « Quel produit \? »/.test(await a.locator('.modal .notice.danger').innerText()));
+  await a.locator('.modal .chip', { hasText: 'Offre' }).click();
+  await a.fill('[name=blank-0]', '−20 % sur les confitures');
+  await a.fill('[name=blank-1]', '2099-12-31');
+  check('Offre : deux cases à remplir, message complété tout seul', /−20 % sur les confitures, jusqu’au 31 décembre 2099\./.test(await a.locator('.modal .bubble').innerText()), await a.locator('.modal .bubble').innerText());
   await shot(a, '62-club-message');
-  await btn(a, 'Continuer').click();
+  await btn(a, 'Choisir les clients').click();
+  await a.waitForSelector('.audience li');
+  check('Offre : choix des clients juste après', /−20 % sur les confitures/.test(await a.locator('.modal .bubble').innerText()));
+  await btn(a, 'Changer le texte').click();
+  check('Texte complété gardé', /−20 % sur les confitures/.test(await a.inputValue('[name=body]')));
+  await a.locator('[name=body]').fill('');
+  await a.locator('.modal .chip', { hasText: 'Aïd' }).click();
+  await btn(a, 'Choisir les clients').click();
   await a.waitForSelector('.audience li');
   const audience = await a.locator('.audience').innerText();
   check('Client sans accord : absent des destinataires', !/Amel/.test(audience) && /Yassine/.test(audience) && /Rim/.test(audience), audience);
@@ -295,7 +305,7 @@ globalThis.fetch = async (url, init) => {
 
   await btn(a, 'Écrire à mes clients').click();
   await a.locator('.modal .chip', { hasText: 'Ramadan' }).click();
-  await btn(a, 'Continuer').click();
+  await btn(a, 'Choisir les clients').click();
   await a.waitForSelector('.audience li');
   await btn(a, 'Décocher tout').click();
   check('Décocher tout : envoi impossible', await a.locator('.modal .btn-primary').isDisabled());

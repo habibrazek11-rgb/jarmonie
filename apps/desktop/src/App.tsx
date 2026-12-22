@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { can as canDo, ROLE_LABELS, type CashSession, type Category, type ClubLookup, type ClubSummary, type Discount, type LoginStart, type Permission, type Product, type ShopSettings, type User } from '@jarmonie/shared';
 import type { LocalConfig, SessionInfo } from './env';
 import { call, setUnauthenticatedHandler } from './lib/api';
-import { SessionCtx, type CartLine, type Route, type Session } from './session';
+import { SessionCtx, type CartLine, type ParkedSale, type Route, type Session } from './session';
 import { Icon, type IconName } from './components/Icon';
 import { JarMark } from './components/Brand';
 import { useToast } from './components/Toasts';
@@ -18,6 +18,7 @@ import { HistoryScreen } from './screens/History';
 import { UsersScreen } from './screens/Users';
 import { PersonnelScreen } from './screens/Personnel';
 import { AccountDialog } from './components/AccountDialog';
+import { MySalaryDialog } from './screens/Payroll';
 import { ShopDialog } from './components/SettingsDialogs';
 import { CashScreen } from './screens/Cash';
 import { CategoriesScreen } from './screens/Categories';
@@ -32,7 +33,7 @@ const NAV: { id: Route; label: string; icon: IconName; perm: Permission; group: 
   { id: 'revenus', label: 'Revenus', icon: 'chart', perm: 'reports.read', group: 1 },
   { id: 'club', label: 'Club', icon: 'heart', perm: 'club.manage', group: 1 },
   { id: 'produits', label: 'Produits', icon: 'produits', perm: 'catalog.write', group: 2 },
-  { id: 'categories', label: 'Catégories', icon: 'grid', perm: 'catalog.write', group: 2 },
+  { id: 'categories', label: 'Matières premières', icon: 'grid', perm: 'catalog.write', group: 2 },
   { id: 'stocks', label: 'Stocks', icon: 'stocks', perm: 'stock.read', group: 2 },
   { id: 'personnel', label: 'Personnel', icon: 'clock', perm: 'hr.clock', group: 3 },
   { id: 'utilisateurs', label: 'Utilisateurs', icon: 'users', perm: 'users.manage', group: 3 },
@@ -86,6 +87,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState<Discount>({ type: 'none' });
   const [customer, setCustomer] = useState<ClubLookup | null>(null);
+  const [parked, setParked] = useState<ParkedSale[]>([]);
   const phone = customer?.customer.phone;
   const refreshCustomer = useCallback(async () => {
     if (!phone) return;
@@ -105,7 +107,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
   const [menu, setMenu] = useState<'user' | 'alerts' | null>(null);
   const [stockFocus, setStockFocus] = useState<{ focus: StockFocus; n: number } | undefined>();
   const alerts = useStockAlerts(products, categories);
-  const [dialog, setDialog] = useState<'account' | 'shop' | 'backup' | null>(null);
+  const [dialog, setDialog] = useState<'account' | 'shop' | 'backup' | 'salary' | null>(null);
   const go = useCallback((r: Route) => { setStockFocus(undefined); setRoute(r); }, []);
   const isAdmin = canDo(user, 'catalog.write');
 
@@ -279,10 +281,12 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
         customer,
         setCustomer,
         refreshCustomer,
+        parked,
+        setParked,
         go,
         logout: onLogout,
       },
-    [cart, discount, customer, refreshCustomer, settings, user, authSession, categories, products, productsLoading, reloadCatalog, refreshCatalog, cash, reloadCash, online, rev, checkOnline, config, setConfig, onLogout, go],
+    [cart, discount, customer, refreshCustomer, parked, settings, user, authSession, categories, products, productsLoading, reloadCatalog, refreshCatalog, cash, reloadCash, online, rev, checkOnline, config, setConfig, onLogout, go],
   );
 
   const missing = !!catalogError && !products.length && !categories.length && ['vente', 'produits', 'categories', 'stocks'].includes(route);
@@ -298,7 +302,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
             <button className="nav-item" aria-current={route === n.id ? 'page' : undefined} onClick={() => go(n.id)}
               title={n.label}>
               <Icon name={n.icon} size={22} />
-              {n.label}
+              <span className="nav-label">{n.label}</span>
               {n.id === 'vente' && cartCount > 0 && route !== 'vente' && (
                 <span className="nav-badge num" aria-label={`${cartCount} article${cartCount > 1 ? 's' : ''} en attente d'encaissement`}>{cartCount}</span>
               )}
@@ -342,7 +346,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
                 <Icon name="alert" size={36} />
                 <strong style={{ fontSize: '1.15rem' }}>Vos données n’ont pas pu être chargées</strong>
                 <span>{catalogError}</span>
-                <span className="muted">Vos produits et vos catégories ne sont pas supprimés : seul leur affichage a échoué.</span>
+                <span className="muted">Vos produits et vos matières premières ne sont pas supprimés : seul leur affichage a échoué.</span>
                 <button className="btn btn-primary" disabled={productsLoading} onClick={() => void reloadCatalog()}><Icon name="refresh" size={18} />{productsLoading ? 'Chargement…' : 'Réessayer'}</button>
               </div>
             )}
@@ -372,6 +376,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
                 </div>
                 <div className="menu-links">
                   <button className="menu-link" onClick={() => { setMenu(null); setDialog('account'); }}><Icon name="user" size={18} />Mon profil</button>
+                  <button className="menu-link" onClick={() => { setMenu(null); setDialog('salary'); }}><Icon name="coins" size={18} />Mon salaire</button>
                   {canDo(user, 'settings.write') && <button className="menu-link" onClick={() => { setMenu(null); setDialog('shop'); }}><Icon name="store" size={18} />Boutique et ticket</button>}
                   {config.local && canDo(user, 'users.manage') && <button className="menu-link" onClick={() => { setMenu(null); setDialog('backup'); }}><Icon name="lock" size={18} />Sauvegarde</button>}
                 </div>
@@ -384,6 +389,7 @@ function Shell({ user, authSession, start, config, setConfig, onLogout, onUser }
             )}
             {dialog === 'account' && <AccountDialog onClose={() => setDialog(null)} onUpdated={onUser} />}
             {dialog === 'backup' && <BackupDialog onClose={() => setDialog(null)} />}
+            {dialog === 'salary' && <MySalaryDialog onClose={() => setDialog(null)} />}
             {dialog === 'shop' && <ShopDialog onClose={() => setDialog(null)} />}
           </SessionCtx.Provider>
         )}

@@ -114,7 +114,7 @@ describe.skipIf(!TEST_URL)('Codes-barres et photos produits', () => {
       expect(ctx.photos.deleted).toContain(k1.image_key);
     });
 
-    it('catégorie : photo à la création, conservée, remplacée, retirée, puis supprimée avec la catégorie', async () => {
+    it('matière première : photo à la création, conservée, remplacée, retirée, puis supprimée avec la matière première', async () => {
       const a = api(ctx, 'admin');
       const keyOf = async (id: number) => (await ctx.pool.query(`SELECT image_key FROM categories WHERE id = $1`, [id])).rows[0].image_key as string;
       const up = async () => (await a.upload(PNG())).json() as { uploadId: string; url: string };

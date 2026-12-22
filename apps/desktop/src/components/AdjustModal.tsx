@@ -87,13 +87,13 @@ export function AdjustModal({ target, onClose, onDone }: { target: StockFocus; o
       </div>
       {effects.length > 0 && (
         <div className="cat-effect">
-          <label className="check"><input type="checkbox" checked={update} onChange={(e) => setChosen(e.target.checked)} />{items > 0 ? 'Prélever dans le stock des catégories' : 'Rendre au stock des catégories'}</label>
+          <label className="check"><input type="checkbox" checked={update} onChange={(e) => setChosen(e.target.checked)} />{items > 0 ? 'Prélever dans le stock des matières premières' : 'Rendre au stock des matières premières'}</label>
           {update ? effects.map((e) => (
             <div key={e.c.id} className="spread" data-cat={e.c.color}>
               <span className="row" style={{ gap: 8 }}><span className="cat-dot" />{e.c.name}</span>
               <span className={`num${e.stock < e.take ? ' text-danger' : ''}`}>{formatQty(e.stock, e.c.unit)} → <b>{e.stock < e.take ? 'insuffisant' : formatQty(e.stock - e.take, e.c.unit)}</b></span>
             </div>
-          )) : <span className="field-hint">{items > 0 ? 'Le stock des catégories sera retiré à la vente de ces articles.' : 'Articles cassés ou perdus : le stock des catégories ne change pas.'}</span>}
+          )) : <span className="field-hint">{items > 0 ? 'Le stock des matières premières sera retiré à la vente de ces articles.' : 'Articles cassés ou perdus : le stock des matières premières ne change pas.'}</span>}
         </div>
       )}
       {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BoardEmployee, Category, HrAccount, MonthRow, Permission, Product, StockMovement } from '@jarmonie/shared';
+import { DEFAULT_SCHEDULE, workedMinutes } from '@jarmonie/shared';
 import { api, setup, TEST_URL, uuid, type TestCtx } from './helpers.js';
 
 describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () => {
@@ -16,7 +17,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
 
   describe('unités', () => {
     let p: Product;
-    it('catégorie en kg ; un article de 250 g vendu retire 250 g du stock', async () => {
+    it('matière première en kg ; un article de 250 g vendu retire 250 g du stock', async () => {
       const a = api(ctx, 'admin');
       const cat = (await a.post('/categories', { name: 'Épices', color: 'gold', unit: 'kg' })).json().category;
       expect(cat.unit).toBe('kg');
@@ -62,13 +63,13 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
     });
   });
 
-  describe('stock des catégories et produits à plusieurs catégories', () => {
+  describe('stock des matières premières et produits à plusieurs matières premières', () => {
     const cat = async (body: object) => (await api(ctx, 'admin').post('/categories', { color: 'gold', ...body })).json().category as Category;
     const stockOf = async (id: number) => ((await api(ctx, 'admin').get('/categories?includeInactive=true')).json().categories as Category[]).find((c) => c.id === id)!.stock;
     const catMoves = async (id: number) => (await api(ctx, 'admin').get(`/stock/movements?categoryId=${id}`)).json().movements as StockMovement[];
     let cafe: Category, lait: Category, latte: Product;
 
-    it('une vente retire la quantité de chaque catégorie et une pièce du produit', async () => {
+    it('une vente retire la quantité de chaque matière première et une pièce du produit', async () => {
       const a = api(ctx, 'admin');
       cafe = await cat({ name: 'Café', unit: 'kg', stock: 100, lowStockThreshold: 40 });
       lait = await cat({ name: 'Lait', unit: 'ml', stock: 1000 });
@@ -78,13 +79,13 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect(latte.categories).toEqual([{ categoryId: cafe.id, name: 'Café', unit: 'kg', quantity: 18, drawn: 0 }, { categoryId: lait.id, name: 'Lait', unit: 'ml', quantity: 150, drawn: 0 }]);
       expect((await sell('caissier', latte, 2)).statusCode).toBe(201);
       expect([await stockOf(cafe.id), await stockOf(lait.id)]).toEqual([64, 700]);
-      expect((await catMoves(cafe.id))[0]).toMatchObject({ delta: -36, unit: 'kg', reason: 'vente', productName: 'Catégorie Café', productId: null, saleTicket: expect.stringContaining('JM-') });
+      expect((await catMoves(cafe.id))[0]).toMatchObject({ delta: -36, unit: 'kg', reason: 'vente', productName: 'Matière première Café', productId: null, saleTicket: expect.stringContaining('JM-') });
       expect((await a.get('/products?q=L1')).json().products[0].stock).toBe(18);
       // Le produit apparaît dans ses deux catégories.
       for (const k of [cafe, lait]) expect((await a.get(`/products?categoryId=${k.id}`)).json().products.map((x: Product) => x.id)).toContain(latte.id);
     });
 
-    it('stock de catégorie insuffisant : vente refusée en entier, rien n’est retiré, la catégorie est nommée', async () => {
+    it('stock de matière première insuffisant : vente refusée en entier, rien n’est retiré, la matière première est nommée', async () => {
       const a = api(ctx, 'admin');
       const ristretto = (await a.post('/products', { sku: 'L2', name: 'Ristretto', price: 1000, trackStock: false, categories: [{ categoryId: cafe.id, quantity: 20 }] })).json().product as Product;
       const r = await api(ctx, 'caissier').post('/sales', {
@@ -99,7 +100,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect(await stockOf(cafe.id)).toBe(44);
     });
 
-    it('ventes simultanées sur la même catégorie : jamais de stock négatif', async () => {
+    it('ventes simultanées sur la même matière première : jamais de stock négatif', async () => {
       const a = api(ctx, 'admin');
       await a.post('/stock/adjustments', { categoryId: cafe.id, mode: 'set', value: 90, reason: 'inventaire' }); // 5 × 18
       const all = await Promise.all(Array.from({ length: 9 }, () => sell('caissier', latte, 1)));
@@ -109,7 +110,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect([await stockOf(cafe.id), await stockOf(lait.id)]).toEqual([90 - ok * 18, 700 - ok * 150]);
     });
 
-    it('mouvements : réservés à « Modifier les stocks », un produit ou une catégorie, jamais négatif', async () => {
+    it('mouvements : réservés à « Modifier les stocks », un produit ou une matière première, jamais négatif', async () => {
       const a = api(ctx, 'admin');
       const body = { categoryId: lait.id, mode: 'delta', value: 500, reason: 'reapprovisionnement' };
       expect((await api(ctx, 'caissier').post('/stock/adjustments', body)).statusCode).toBe(403);
@@ -118,7 +119,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect((await a.post('/stock/adjustments', { ...body, productId: latte.id })).statusCode).toBe(400);
     });
 
-    it('modification sans liste : catégories conservées ; catégorie en double ou inconnue refusée', async () => {
+    it('modification sans liste : matières premières conservées ; matière première en double ou inconnue refusée', async () => {
       const a = api(ctx, 'admin');
       const body = { sku: 'L1', name: 'Latte', price: 4500 };
       expect((await a.put(`/products/${latte.id}`, { ...body, categoryId: cafe.id })).json().product.categories).toHaveLength(2);
@@ -127,7 +128,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect((await a.put(`/products/${latte.id}`, { ...body, categories: [{ categoryId: lait.id, quantity: 200 }, { categoryId: cafe.id, quantity: 18 }] })).json().product).toMatchObject({ categoryId: lait.id, categoryName: 'Lait' });
     });
 
-    it('unité ajoutée à une catégorie existante : consommation lue dans la contenance des produits', async () => {
+    it('unité ajoutée à une matière première existante : consommation lue dans la contenance des produits', async () => {
       const a = api(ctx, 'admin');
       const k = await cat({ name: 'Huiles' });
       expect(k).toMatchObject({ unit: null, stock: null });
@@ -148,7 +149,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect(await quantities()).toEqual([[4, 0], [4, 0], [4, 0]]);
     });
 
-    it('catégorie sans unité ni stock : complétée depuis la fiche produit, jamais remplacée ensuite', async () => {
+    it('matière première sans unité ni stock : complétée depuis la fiche produit, jamais remplacée ensuite', async () => {
       const a = api(ctx, 'admin');
       const k = await cat({ name: 'Sucre' });
       const voisin = (await a.post('/products', { sku: 'S0', name: 'Voisin', price: 1000, initialStock: 5, categories: [{ categoryId: k.id, quantity: 1 }] })).json().product as Product;
@@ -171,14 +172,14 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect((await a.del(`/products/${voisin.id}`)).statusCode).toBe(200);
     });
 
-    describe('catégories prélevées à l’entrée en stock du produit', () => {
+    describe('matières premières prélevées à l’entrée en stock du produit', () => {
       let k: Category, p: Product;
       const body = { sku: 'P1', name: 'Sirop', price: 2000 };
       const get = async () => (await api(ctx, 'admin').get('/products?q=P1')).json().products[0] as Product;
       const state = async () => { const x = await get(); return [await stockOf(k.id), x.stock, x.categories[0]?.drawn]; };
       const adjust = (b: object) => api(ctx, 'admin').post('/stock/adjustments', { productId: p.id, mode: 'delta', ...b });
 
-      it('création : le stock de la catégorie baisse aussitôt ; insuffisant, rien n’est créé', async () => {
+      it('création : le stock de la matière première baisse aussitôt ; insuffisant, rien n’est créé', async () => {
         const a = api(ctx, 'admin');
         k = await cat({ name: 'Rose', unit: 'ml', stock: 2000 });
         const create = (initialStock: number) => a.post('/products', { ...body, initialStock, categories: [{ categoryId: k.id, quantity: 100 }] });
@@ -191,7 +192,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
         expect((await catMoves(k.id))[0]).toMatchObject({ delta: -1000, reason: 'fabrication', note: 'Sirop : 10 articles en stock' });
       });
 
-      it('vente : rien n’est retiré deux fois, même si la catégorie est vide', async () => {
+      it('vente : rien n’est retiré deux fois, même si la matière première est vide', async () => {
         await api(ctx, 'admin').post('/stock/adjustments', { categoryId: k.id, mode: 'set', value: 0, reason: 'inventaire' });
         expect((await sell('caissier', p, 2)).statusCode).toBe(201);
         expect(await state()).toEqual([0, 8, 800]);
@@ -216,7 +217,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
         expect(await state()).toEqual([300, 4, 400]);
       });
 
-      it('fiche modifiée : nom sans effet, consommation, mode et catégorie ajustent le stock', async () => {
+      it('fiche modifiée : nom sans effet, consommation, mode et matière première ajustent le stock', async () => {
         const a = api(ctx, 'admin');
         const put = (b: object) => a.put(`/products/${p.id}`, { ...body, categoryId: k.id, ...b });
         const uses = (quantity: number) => ({ categories: [{ categoryId: k.id, quantity }] });
@@ -289,7 +290,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect(bad.json()).not.toHaveProperty('start');
     });
 
-    it('suppression : refusée si la catégorie sert encore ou a déjà servi à une vente', async () => {
+    it('suppression : refusée si la matière première sert encore ou a déjà servi à une vente', async () => {
       const a = api(ctx, 'admin');
       expect((await a.del(`/categories/${lait.id}`)).statusCode).toBe(409);
       const body = { sku: 'L1', name: 'Latte', price: 4500 };
@@ -401,7 +402,9 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect((await a.post('/hr/clock', { employeeId: e.id, action: 'in' })).statusCode).toBe(200);
       const start = new Date(t.clock_in).getTime();
       const fixed = await a.put(`/hr/entries/${t.id}`, { employeeId: e.id, clockIn: new Date(start).toISOString(), clockOut: new Date(start + 8 * 3600_000).toISOString() });
-      expect(fixed.json().entry).toMatchObject({ minutes: 480, forgotten: false, corrected: true });
+      // 8 h de présence, moins la pause de midi si elle tombe dedans.
+      const worked = workedMinutes(new Date(start).toISOString(), new Date(start + 8 * 3600_000).toISOString(), DEFAULT_SCHEDULE).minutes;
+      expect(fixed.json().entry).toMatchObject({ minutes: worked, forgotten: false, corrected: true });
       expect((await board(e.id)).forgottenSince).toBeNull();
     });
 
@@ -412,7 +415,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       const f = await create({ name: 'Au mois', payType: 'mois', payRate: 900_000 });
       const entry = (employeeId: number, d1: string, t1: string, d2: string, t2: string) => a.post('/hr/entries', { employeeId, clockIn: past(m, d1, t1), clockOut: past(m, d2, t2) });
       expect((await entry(h.id, '02', '08:00', '02', '12:00')).statusCode).toBe(201);
-      expect((await entry(h.id, '02', '13:00', '02', '16:30')).statusCode).toBe(201); // même jour : 1 jour travaillé
+      expect((await entry(h.id, '02', '13:00', '02', '16:30')).statusCode).toBe(201); // même jour : 1 jour travaillé ; pause 13 h → 14 h non comptée
       expect((await entry(h.id, '31', '20:00', '31', '23:45')).statusCode).toBe(201); // reste en mars, heure de Tunis
       expect((await entry(h.id, '02', '11:00', '02', '14:00')).statusCode).toBe(409);
       expect((await entry(h.id, '05', '12:00', '05', '08:00')).statusCode).toBe(400);
@@ -420,7 +423,7 @@ describe.skipIf(!TEST_URL)('Unités de stock, autorisations et personnel', () =>
       expect((await a.post('/hr/leaves', { employeeId: f.id, kind: 'conge', fromDay: '2026-03-30', toDay: '2026-04-03' })).statusCode).toBe(201);
       expect((await a.post('/hr/leaves', { employeeId: f.id, kind: 'maladie', fromDay: '2026-04-03', toDay: '2026-04-05' })).statusCode).toBe(409);
       const rows = (await a.get(`/hr/month?month=${m}`)).json().rows as MonthRow[];
-      expect(rows.find((r) => r.employeeId === h.id)).toMatchObject({ daysWorked: 2, minutes: 675, estimate: 56_250 }); // 11 h 15 × 5,000
+      expect(rows.find((r) => r.employeeId === h.id)).toMatchObject({ daysWorked: 2, minutes: 615, estimate: 51_250 }); // 4 h + 2 h 30 + 3 h 45 = 10 h 15 × 5,000
       expect(rows.find((r) => r.employeeId === f.id)).toMatchObject({ daysWorked: 0, leaveDays: { conge: 2, maladie: 0, absence: 0 }, estimate: 900_000 });
       expect(((await a.get('/hr/month?month=2026-04')).json().rows as MonthRow[]).find((r) => r.employeeId === f.id)!.leaveDays.conge).toBe(3);
       expect((await a.get(`/hr/entries?month=${m}`)).json().entries.length).toBe(3);

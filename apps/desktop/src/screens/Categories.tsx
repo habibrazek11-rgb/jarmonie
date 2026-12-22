@@ -77,12 +77,12 @@ export function CategoriesScreen() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Catalogue</div>
-          <h1>Catégories</h1>
-          <div className="sub">{cats.length} catégorie{cats.length > 1 ? 's' : ''} · ordre d’affichage des filtres de l’écran de vente</div>
+          <h1>Matières premières</h1>
+          <div className="sub">{cats.length} {cats.length > 1 ? 'matières premières' : 'matière première'} · ordre d’affichage des filtres de l’écran de vente</div>
         </div>
         <div className="actions">
           <DownloadButton build={() => categoriesReport(found, (c) => cats.indexOf(c) + 1, value, filter === 'toutes' ? null : FILTERS.find(([f]) => f === filter)![1], q)} />
-          <button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={18} />Nouvelle catégorie</button>
+          <button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={18} />Nouvelle matière première</button>
         </div>
       </div>
       <div className="page-body">
@@ -90,9 +90,9 @@ export function CategoriesScreen() {
         <div className="toolbar">
           <div className="search" style={{ flex: 1, maxWidth: 380, minWidth: 200 }}>
             <Icon name="search" className="lead" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} placeholder="Rechercher une catégorie" aria-label="Rechercher une catégorie" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ(''); }} placeholder="Rechercher une matière première" aria-label="Rechercher une matière première" />
           </div>
-          <div className="seg" role="group" aria-label="Filtre des catégories">
+          <div className="seg" role="group" aria-label="Filtre des matières premières">
             {FILTERS.map(([id, label]) => {
               const n = id === 'toutes' ? 0 : cats.filter((c) => matches(c, id)).length;
               return <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}{n > 0 && <span className="seg-count num">{n}</span>}</button>;
@@ -100,7 +100,7 @@ export function CategoriesScreen() {
           </div>
         </div>
         {filtering && !found.length && (
-          <div className="empty"><Icon name="search" size={32} /><strong>Aucune catégorie trouvée</strong>
+          <div className="empty"><Icon name="search" size={32} /><strong>Aucune matière première trouvée</strong>
             <button className="btn btn-sm" onClick={clear}>Tout afficher</button></div>
         )}
         <div className="cat-grid">
@@ -121,8 +121,8 @@ export function CategoriesScreen() {
                 </div>
               </div>
               <div className="actions">
-                <button className="btn btn-sm btn-icon" disabled={busy || filtering || i === 0} onClick={() => void move(i, -1)} aria-label={`Monter ${c.name}`} title={filtering ? 'Affichez toutes les catégories pour changer l’ordre' : 'Monter'}><Icon name="arrowLeft" size={16} /></button>
-                <button className="btn btn-sm btn-icon" disabled={busy || filtering || i === cats.length - 1} onClick={() => void move(i, 1)} aria-label={`Descendre ${c.name}`} title={filtering ? 'Affichez toutes les catégories pour changer l’ordre' : 'Descendre'}><Icon name="arrowRight" size={16} /></button>
+                <button className="btn btn-sm btn-icon" disabled={busy || filtering || i === 0} onClick={() => void move(i, -1)} aria-label={`Monter ${c.name}`} title={filtering ? 'Affichez toutes les matières premières pour changer l’ordre' : 'Monter'}><Icon name="arrowLeft" size={16} /></button>
+                <button className="btn btn-sm btn-icon" disabled={busy || filtering || i === cats.length - 1} onClick={() => void move(i, 1)} aria-label={`Descendre ${c.name}`} title={filtering ? 'Affichez toutes les matières premières pour changer l’ordre' : 'Descendre'}><Icon name="arrowRight" size={16} /></button>
                 <span style={{ flex: 1 }} />
                 <button className="btn btn-sm btn-icon" onClick={() => void toggle(c)} aria-label={c.active ? `Masquer ${c.name} à la vente` : `Afficher ${c.name} à la vente`}
                   title={c.active ? 'Masquer à la vente' : 'Afficher à la vente'}><Icon name={c.active ? 'eye' : 'eyeOff'} size={16} /></button>
@@ -132,9 +132,9 @@ export function CategoriesScreen() {
             </article>
             );
           })}
-          {!filtering && visible.length < PAGE_SIZE && <button className="cat-card new" onClick={() => setEdit('new')}><Icon name="plus" size={28} />Ajouter une catégorie</button>}
+          {!filtering && visible.length < PAGE_SIZE && <button className="cat-card new" onClick={() => setEdit('new')}><Icon name="plus" size={28} />Ajouter une matière première</button>}
         </div>
-        {found.length > 0 && <Pager page={cur} pages={pages} total={found.length} pageSize={PAGE_SIZE} onChange={setPage} label="catégories" />}
+        {found.length > 0 && <Pager page={cur} pages={pages} total={found.length} pageSize={PAGE_SIZE} onChange={setPage} label="matières premières" />}
       </div>
       {edit && <CategoryForm category={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={async () => {
         const created = edit === 'new';
@@ -184,7 +184,7 @@ function CategoryForm({ category, onClose, onSaved }: { category: Category | nul
   const save = async () => {
     if (!name.trim()) return setError('Le nom est obligatoire.');
     if (unit === '') return setError('Écrivez le nom de l’unité (sachet, portion…).');
-    if (canStock && track && (stock === null || threshold === null)) return setError('Indiquez le stock de la catégorie et le seuil d’alerte (0 possible).');
+    if (canStock && track && (stock === null || threshold === null)) return setError('Indiquez le stock de la matière première et le seuil d’alerte (0 possible).');
     if (photoBusy) return setError('Patientez : la photo est en cours d’envoi.');
     setBusy(true);
     setError('');
@@ -198,7 +198,7 @@ function CategoryForm({ category, onClose, onSaved }: { category: Category | nul
       };
       if (category) await call('PUT', `/categories/${category.id}`, body);
       else await call('POST', '/categories', body);
-      toast('success', category ? 'Catégorie modifiée.' : `Catégorie « ${name.trim()} » créée.`);
+      toast('success', category ? 'Matière première modifiée.' : `Matière première « ${name.trim()} » créée.`);
       onSaved();
     } catch (e) {
       setError(errorMessage(e));
@@ -206,7 +206,7 @@ function CategoryForm({ category, onClose, onSaved }: { category: Category | nul
     }
   };
   return (
-    <Modal title={category ? `Modifier « ${category.name} »` : 'Nouvelle catégorie'} onClose={onClose} locked={busy} wide
+    <Modal title={category ? `Modifier « ${category.name} »` : 'Nouvelle matière première'} onClose={onClose} locked={busy} wide
       footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={busy || photoBusy} onClick={() => void save()}><Icon name="check" size={18} />{photoBusy ? 'Envoi de la photo…' : 'Enregistrer'}</button></>}>
       <label className="field"><span>Nom</span>
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} data-autofocus onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} />
@@ -214,20 +214,20 @@ function CategoryForm({ category, onClose, onSaved }: { category: Category | nul
       <div className="unit-box">
         <div className="grid-3">
           <div className="field"><span>Unité</span><UnitSelect value={unit} onChange={changeUnit} /></div>
-          {canStock && track && <label className="field"><span>Stock de la catégorie</span><QtyInput value={stock} unit={unit} onChange={setStock} aria-label="Stock de la catégorie" /></label>}
-          {canStock && track && <label className="field"><span>Alerte stock bas à partir de</span><QtyInput value={threshold} unit={unit} onChange={setThreshold} aria-label="Seuil de la catégorie" /></label>}
+          {canStock && track && <label className="field"><span>Stock de la matière première</span><QtyInput value={stock} unit={unit} onChange={setStock} aria-label="Stock de la matière première" /></label>}
+          {canStock && track && <label className="field"><span>Alerte stock bas à partir de</span><QtyInput value={threshold} unit={unit} onChange={setThreshold} aria-label="Seuil de la matière première" /></label>}
         </div>
-        {canStock && <label className="check"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />Cette catégorie a son propre stock</label>}
-        <span className="field-hint">{track ? 'Chaque produit vendu retire de ce stock la quantité indiquée dans sa fiche.' : 'Sans stock de catégorie, seul le stock de chaque produit baisse à la vente.'}</span>
+        {canStock && <label className="check"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} />Cette matière première a son propre stock</label>}
+        <span className="field-hint">{track ? 'Chaque produit vendu retire de ce stock la quantité indiquée dans sa fiche.' : 'Sans stock de matière première, seul le stock de chaque produit baisse à la vente.'}</span>
         {converted && !!category?.stock && <span className="field-hint">L’unité change : ressaisissez le stock ({formatQty(category.stock, category.unit)} avant).</span>}
         {idle.length > 0 && (readable > 0 ? (
           <label className="check"><input type="checkbox" checked={applyUnit} onChange={(e) => setApplyUnit(e.target.checked)} />
-            <span>Remplir aussi la quantité consommée de {readable} produit{readable > 1 ? 's' : ''} déjà dans la catégorie ({['g', 'ml'].includes(smallUnit(unit) ?? '') ? 'lue dans la fiche : « 250 g » → 250 g' : '1 par article vendu'}).
+            <span>Remplir aussi la quantité consommée de {readable} produit{readable > 1 ? 's' : ''} déjà dans la matière première ({['g', 'ml'].includes(smallUnit(unit) ?? '') ? 'lue dans la fiche : « 250 g » → 250 g' : '1 par article vendu'}).
               {idle.length > readable && ` ${idle.length - readable} sans contenance lisible : à remplir dans leur fiche.`}</span>
           </label>
-        ) : <span className="field-hint">Indiquez la quantité consommée dans la fiche de chaque produit de la catégorie.</span>)}
+        ) : <span className="field-hint">Indiquez la quantité consommée dans la fiche de chaque produit de la matière première.</span>)}
       </div>
-      <PhotoField label="Photo de la catégorie" current={category?.imageUrl ?? null} onChange={setPhoto} onBusy={onPhotoBusy} />
+      <PhotoField label="Photo de la matière première" current={category?.imageUrl ?? null} onChange={setPhoto} onBusy={onPhotoBusy} />
       <div className="field">
         <span>Teinte (charte Jar’Monie)</span>
         <div className="swatches" role="group" aria-label="Teinte">
@@ -245,7 +245,7 @@ function CategoryForm({ category, onClose, onSaved }: { category: Category | nul
             <div className="product-media"><Photo src={category?.imageUrl ?? null} /></div>
             <div className="product-body"><span className="product-name">{name || 'Produit'}</span><span className="product-variant">250 g</span></div>
           </div>
-          <span className="chip" data-cat={color} aria-hidden="true"><span className="cat-dot" />{name || 'Catégorie'}</span>
+          <span className="chip" data-cat={color} aria-hidden="true"><span className="cat-dot" />{name || 'Matière première'}</span>
         </div>
       </div>
       <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Visible dans les filtres de l’écran de vente</label>
@@ -260,7 +260,7 @@ function DeleteCategory({ category, onClose, onDone }: { category: Category; onC
   const del = async () => {
     try {
       await call('DELETE', `/categories/${category.id}`);
-      toast('success', `Catégorie « ${category.name} » supprimée.`);
+      toast('success', `Matière première « ${category.name} » supprimée.`);
       onDone();
     } catch (e) {
       setError(errorMessage(e));
@@ -271,10 +271,10 @@ function DeleteCategory({ category, onClose, onDone }: { category: Category; onC
       footer={<><button className="btn" onClick={onClose}>Annuler</button>
         <button className="btn btn-danger" data-autofocus disabled={category.productCount > 0} onClick={() => void del()}><Icon name="trash" size={18} />Supprimer</button></>}>
       {category.productCount > 0 ? (
-        <div className="notice warning"><Icon name="alert" /><div><strong>Catégorie utilisée</strong>
-          Elle contient {category.productCount} produit{category.productCount > 1 ? 's' : ''}. Déplacez-les vers une autre catégorie (écran Produits) ou masquez-la plutôt que de la supprimer.</div></div>
+        <div className="notice warning"><Icon name="alert" /><div><strong>Matière première utilisée</strong>
+          Elle contient {category.productCount} produit{category.productCount > 1 ? 's' : ''}. Déplacez-les vers une autre matière première (écran Produits) ou masquez-la plutôt que de la supprimer.</div></div>
       ) : (
-        <p style={{ margin: 0 }}>Cette catégorie ne contient aucun produit. La suppression est définitive.</p>
+        <p style={{ margin: 0 }}>Cette matière première ne contient aucun produit. La suppression est définitive.</p>
       )}
       {error && <div className="notice danger" role="alert"><Icon name="alert" />{error}</div>}
     </Modal>

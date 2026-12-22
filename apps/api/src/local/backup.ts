@@ -12,15 +12,19 @@ const TABLES = [
   'users', 'categories', 'products', 'product_categories', 'cash_sessions', 'customers', 'customer_consents', 'sales', 'sale_lines', 'sale_returns', 'sale_return_lines',
   'club_points', 'club_tiers', 'club_rewards', 'campaigns', 'club_messages', 'stock_movements', 'cash_movements',
   'settings', 'photo_uploads', 'photo_deletions', 'employees', 'time_entries', 'leaves',
+  'pay_operations', 'attendance_days', 'hr_corrections', 'salary_payments',
 ] as const;
 /** Tables ajoutées par une migration : normalement absentes des sauvegardes faites avant elle. */
 const HR_MIGRATION = '005_unites_autorisations_personnel.sql';
 const LINKS_MIGRATION = '006_stock_categories.sql';
 const CLUB_MIGRATION = '010_club_retours.sql';
+const PAY_MIGRATION = '012_paie_primes_avances.sql';
+const SALARY_MIGRATION = '013_salaires_payes.sql';
 const CLUB_TABLES = ['customers', 'customer_consents', 'sale_returns', 'sale_return_lines', 'club_points', 'club_tiers', 'club_rewards', 'campaigns', 'club_messages'] as const;
 const ADDED_BY: Partial<Record<(typeof TABLES)[number], string>> = {
   ...Object.fromEntries(CLUB_TABLES.map((t) => [t, CLUB_MIGRATION])),
-  employees: HR_MIGRATION, time_entries: HR_MIGRATION, leaves: HR_MIGRATION, product_categories: LINKS_MIGRATION,
+  employees: HR_MIGRATION, time_entries: HR_MIGRATION, leaves: HR_MIGRATION,
+  pay_operations: PAY_MIGRATION, attendance_days: PAY_MIGRATION, hr_corrections: PAY_MIGRATION, salary_payments: SALARY_MIGRATION, product_categories: LINKS_MIGRATION,
 };
 
 interface BackupData {

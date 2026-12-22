@@ -131,6 +131,43 @@ try {
   await win.locator('button:has-text("Valider l’encaissement")').click();
   await win.waitForSelector('text=Nouvelle vente');
   check('Vente encaissée, stock diminué', (await stock()) === sellable.stock - 1);
+  // Ticket : contenu de 64 mm (bords non coupés à l'impression), logo et pied de ticket en noir gras.
+  const tk = await win.evaluate(() => {
+    const t = document.querySelector('.ticket-preview .ticket');
+    const f = t.querySelector('.footer');
+    const logo = t.querySelector('.logo');
+    return { w: parseFloat(getComputedStyle(t).width), footer: f && getComputedStyle(f).fontWeight, logo: logo ? getComputedStyle(logo).filter : 'aucun' };
+  });
+  check('Ticket : 64 mm de large, pied en gras, logo en noir plein', Math.abs(tk.w - 241.9) < 1 && Number(tk.footer) >= 700 && (tk.logo === 'aucun' || tk.logo.startsWith('brightness(0)')), JSON.stringify(tk));
+  await win.locator('button:has-text("Nouvelle vente")').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+
+  // Vente en attente : le client part chercher un article, on sert le suivant, puis on reprend sa vente.
+  await scan(sellable.barcode);
+  await win.locator('.cart-head button', { hasText: 'Mettre en attente' }).click();
+  check('Mise en attente : panier vidé, vente gardée de côté', (await win.locator('.cart-line').count()) === 0 && (await win.locator('.parked-sale').count()) === 1);
+  // Client suivant : deux autres articles en stock.
+  const others = (await api('/products')).products.filter((p) => p.id !== sellable.id && p.active !== false && p.price > 0 && p.barcode
+    && !p.categories?.some((c) => c.quantity > 0) && (!p.trackStock || p.stock >= (p.unitQuantity || 1))).slice(0, 2);
+  for (const o of others) await scan(o.barcode);
+  await win.waitForTimeout(250);
+  await win.screenshot({ path: join(shots, '02b-vente-en-attente.png') });
+  await win.locator('.parked-sale').first().click();
+  const swapped = await win.locator('.parked-sale').first().innerText();
+  check('Reprise avec un panier en cours : les deux ventes sont échangées, rien n’est perdu',
+    (await win.locator('.cart-line input').inputValue()) === '1' && (await win.locator('.parked-sale').count()) === 1 && swapped.includes('2 art.'), `${others.map((o) => o.name).join(' + ')} · ${swapped.replace(/\s+/g, ' ')}`);
+  await win.locator('.cart-head button[aria-label="Vider le panier"]').click();
+  await win.locator('.modal button', { hasText: 'Vider le panier' }).click();
+  await win.locator('.parked-sale').first().click();
+  check('Vente reprise sur un panier vide : plus rien en attente, ses 2 articles retrouvés', (await win.locator('.parked-sale').count()) === 0 && (await win.locator('.cart-line').count()) === 2);
+  for (let i = 0; i < 3; i++) { await win.locator('.cart-head button', { hasText: 'Mettre en attente' }).click(); if (i < 2) await scan(sellable.barcode); }
+  check('Au plus 3 ventes en attente', (await win.locator('.parked-sale').count()) === 3 && await win.locator('.cart-head button', { hasText: 'Mettre en attente' }).isDisabled());
+  for (let i = 0; i < 3; i++) {
+    await win.locator('.parked-sale').first().click();
+    await win.locator('.cart-head button[aria-label="Vider le panier"]').click();
+    await win.locator('.modal button', { hasText: 'Vider le panier' }).click();
+  }
+  check('Ventes en attente vidées, stock inchangé (rien n’est vendu avant l’encaissement)', (await win.locator('.parked-sale').count()) === 0 && (await stock()) === sellable.stock - 1);
 
   // Arrêt brutal, sans fermeture propre : équivalent d'une coupure de courant pour le programme.
   expected.add(app.process());
@@ -171,7 +208,7 @@ try {
   await win.waitForSelector('text=Ouverture de session');
   await login();
   const cats = (await api('/categories')).categories.map((c) => c.name);
-  check('Restauration : retour exact à la sauvegarde', !cats.includes('Après sauvegarde') && (await stock()) === sellable.stock - 1, `${cats.length} catégories`);
+  check('Restauration : retour exact à la sauvegarde', !cats.includes('Après sauvegarde') && (await stock()) === sellable.stock - 1, `${cats.length} matières premières`);
 
   await win.evaluate(() => window.jarmonie.auth.logout());
   const denied = await win.evaluate(() => window.jarmonie.local.backup());
@@ -265,26 +302,26 @@ try {
   const size = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1366, 728));
   await size();
   await setStockApi(50);
-  await nav('Catégories');
+  await nav('Matières premières');
   const catName = p.categoryName;
   const category = async (name) => (await api('/categories?includeInactive=true')).categories.find((c) => c.name === name);
   await win.locator('.cat-card', { hasText: catName }).locator('button', { hasText: 'Modifier' }).click();
   await win.locator('.modal select[aria-label="Unité de stock"]').selectOption('kg');
-  await win.fill('input[aria-label="Stock de la catégorie"]', '1,1');
-  await win.fill('input[aria-label="Seuil de la catégorie"]', '0,5');
+  await win.fill('input[aria-label="Stock de la matière première"]', '1,1');
+  await win.fill('input[aria-label="Seuil de la matière première"]', '0,5');
   await win.waitForTimeout(300);
   await win.screenshot({ path: join(shots, '30-categorie-unite.png') });
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   const g = (await api(`/products/by-barcode/${sellable.barcode}`)).product;
   const k1 = await category(catName);
-  check('Catégorie modifiée : unité, stock et seuil enregistrés', k1.unit === 'kg' && k1.stock === 1100 && k1.lowStockThreshold === 500, `${k1.stock} g`);
-  check('Produits déjà dans la catégorie : consommation lue dans « 250 g », stock du produit inchangé', g.categories[0].quantity === 250 && g.stock === 50 && g.unit === null);
+  check('Matière première modifiée : unité, stock et seuil enregistrés', k1.unit === 'kg' && k1.stock === 1100 && k1.lowStockThreshold === 500, `${k1.stock} g`);
+  check('Produits déjà dans la matière première : consommation lue dans « 250 g », stock du produit inchangé', g.categories[0].quantity === 250 && g.stock === 50 && g.unit === null);
 
-  await win.locator('button', { hasText: 'Nouvelle catégorie' }).click();
+  await win.locator('button', { hasText: 'Nouvelle matière première' }).click();
   await win.locator('.modal input.input').first().fill('Lait');
   await win.locator('.modal select[aria-label="Unité de stock"]').selectOption('ml');
-  await win.fill('input[aria-label="Stock de la catégorie"]', '2000');
+  await win.fill('input[aria-label="Stock de la matière première"]', '2000');
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   await win.waitForTimeout(400);
@@ -300,7 +337,7 @@ try {
   await pick(catName);
   await pick('Lait');
   const suggested = await win.locator(`input[aria-label="Consommé de ${catName}"]`).inputValue();
-  check('Nouveau produit : deux catégories choisies, 200 g lus dans « 200 g »', suggested === '200' && (await win.locator('.cat-use:not(.head)').count()) === 2, `${suggested} g`);
+  check('Nouveau produit : deux matières premières choisies, 200 g lus dans « 200 g »', suggested === '200' && (await win.locator('.cat-use:not(.head)').count()) === 2, `${suggested} g`);
   await win.fill('input[aria-label="Stock initial"]', '40');
   await win.locator('.modal-foot .btn-primary').click();
   check('Quantité de lait manquante : demandée avant d’enregistrer', (await win.locator('.modal .notice.danger').innerText()).includes('Lait'));
@@ -321,29 +358,29 @@ try {
   await win.locator('.cart-line .qty input').fill('3');
   await win.waitForTimeout(300);
   await win.screenshot({ path: join(shots, '32-vente-unite.png') });
-  check('Vente : au moins 2 lignes de produits malgré 11 catégories', (await win.evaluate(() => { const g = document.querySelector('.product-grid'); return g.clientHeight; })) > 380);
+  check('Vente : au moins 2 lignes de produits malgré 11 matières premières', (await win.evaluate(() => { const g = document.querySelector('.product-grid'); return g.clientHeight; })) > 380);
   const usesText = await win.locator('.cart-line .uses').innerText();
-  check('Panier : quantités retirées de chaque catégorie', usesText.includes('600 g') && usesText.includes('450 ml'), usesText);
+  check('Panier : quantités retirées de chaque matière première', usesText.includes('600 g') && usesText.includes('450 ml'), usesText);
   await win.locator('.cart-line .qty input').fill('9');
-  check('Panier : limité par le stock de la catégorie (1 100 g → 5 × 200 g)', (await win.locator('.cart-line .qty input').inputValue()) === '5');
+  check('Panier : limité par le stock de la matière première (1 100 g → 5 × 200 g)', (await win.locator('.cart-line .qty input').inputValue()) === '5');
   // Autre produit de la même catégorie : il ne reste que 100 g, pas assez pour 250 g.
   await scan(sellable.barcode);
   await win.waitForTimeout(300);
-  check('Panier : la catégorie est partagée entre les produits', (await win.locator('.cart-line').count()) === 1);
+  check('Panier : la matière première est partagée entre les produits', (await win.locator('.cart-line').count()) === 1);
   await win.locator('.cart-line .qty input').fill('3');
   await win.locator('.btn-checkout').click();
   await win.locator('button:has-text("Exact")').click();
   await win.locator('button:has-text("Valider l’encaissement")').click();
   await win.waitForSelector('text=Nouvelle vente');
   const left = [(await category(catName)).stock, (await category('Lait')).stock, (await api('/products?q=CAFE-200')).products[0].stock];
-  check('Vente de 3 : catégorie 1 100 → 500 g, lait 2 000 → 1 550 ml, produit 40 → 37', left.join() === '500,1550,37', left.join(' / '));
-  check('Notification : stock bas de la catégorie', await win.waitForSelector(`.toast:has-text("catégorie ${catName}")`, { timeout: 5000 }).then(() => true, () => false));
+  check('Vente de 3 : matière première 1 100 → 500 g, lait 2 000 → 1 550 ml, produit 40 → 37', left.join() === '500,1550,37', left.join(' / '));
+  check('Notification : stock bas de la matière première', await win.waitForSelector(`.toast:has-text("matière première ${catName}")`, { timeout: 5000 }).then(() => true, () => false));
   await win.keyboard.press('n');
   await win.waitForSelector('text=Panier vide');
   await win.locator('.nav-alerts').click();
-  await win.locator('.alert-row', { hasText: 'Catégorie' }).first().click();
+  await win.locator('.alert-row', { hasText: 'Matière première' }).first().click();
   await win.waitForTimeout(500);
-  check('Alerte → catégorie dans Stocks, avec ses mouvements', (await win.locator('.table tbody tr[aria-selected=true]').innerText()).includes(catName) && (await win.locator('.panel-side').innerText()).includes('0,6 kg'));
+  check('Alerte → matière première dans Stocks, avec ses mouvements', (await win.locator('.table tbody tr[aria-selected=true]').innerText()).includes(catName) && (await win.locator('.panel-side').innerText()).includes('0,6 kg'));
   await win.locator('.table tbody tr[aria-selected=true] button', { hasText: 'Mouvement' }).click();
   await win.locator('.modal .qty-wrap input').fill('2');
   await win.waitForTimeout(200);
@@ -351,7 +388,7 @@ try {
   await win.waitForSelector('.modal', { state: 'detached' });
   await win.waitForTimeout(500);
   await win.screenshot({ path: join(shots, '39-stocks-categories.png') });
-  check('Réapprovisionnement de la catégorie : + 2 kg', (await category(catName)).stock === 2500);
+  check('Réapprovisionnement de la matière première : + 2 kg', (await category(catName)).stock === 2500);
 
   // Catégorie sans unité : unité, consommation et stock saisis directement dans la fiche produit.
   await nav('Produits');
@@ -360,7 +397,7 @@ try {
   await win.locator('.modal input.input').nth(2).fill('CAFE-ROSE');
   await win.fill('input[aria-label="Prix en TND"]', '6');
   for (const name of ['Lait', 'Eaux florales', 'Chocolat']) await pick(name);
-  check('Catégorie sans unité : unité et consommation affichées dès le choix', (await win.locator('select[aria-label="Unité de Eaux florales"]').count()) === 1 && (await win.locator('input[aria-label="Consommé de Eaux florales"]').count()) === 1);
+  check('Matière première sans unité : unité et consommation affichées dès le choix', (await win.locator('select[aria-label="Unité de Eaux florales"]').count()) === 1 && (await win.locator('input[aria-label="Consommé de Eaux florales"]').count()) === 1);
   await win.locator('select[aria-label="Unité de Eaux florales"]').selectOption('ml');
   await win.fill('input[aria-label="Consommé de Eaux florales"]', '30');
   await win.fill('input[aria-label="Stock de Eaux florales"]', '3000');
@@ -371,13 +408,13 @@ try {
   await win.locator('.cat-box').scrollIntoViewIfNeeded();
   await win.waitForTimeout(250);
   await win.screenshot({ path: join(shots, '40-produit-multi-categories.png') });
-  check('Trois catégories choisies, résumé de ce que retire une vente', /10 articles en stock : 1 000 ml de Lait \+ 300 ml de Eaux florales \+ 150 g de Chocolat\. Une vente retire ensuite 1 article/.test((await win.locator('.cat-sum').innerText()).replace(/\s+/g, ' ')), (await win.locator('.cat-sum').innerText()).split('\n').at(-1));
-  check('Stock de chaque catégorie après enregistrement, affiché avant de valider', (await win.locator('.stock-after').allInnerTexts()).join(' | ').replace(/\s+/g, ' ') === '550 ml après enregistrement | 2 700 ml après enregistrement', (await win.locator('.stock-after').allInnerTexts()).join(' | '));
+  check('Trois matières premières choisies, résumé de ce que retire une vente', /10 articles en stock : 1 000 ml de Lait \+ 300 ml de Eaux florales \+ 150 g de Chocolat\. Une vente retire ensuite 1 article/.test((await win.locator('.cat-sum').innerText()).replace(/\s+/g, ' ')), (await win.locator('.cat-sum').innerText()).split('\n').at(-1));
+  check('Stock de chaque matière première après enregistrement, affiché avant de valider', (await win.locator('.stock-after').allInnerTexts()).join(' | ').replace(/\s+/g, ' ') === '550 ml après enregistrement | 2 700 ml après enregistrement', (await win.locator('.stock-after').allInnerTexts()).join(' | '));
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   const rose = await category('Eaux florales');
   const choc = await category('Chocolat');
-  check('Unité et stock enregistrés dans la catégorie depuis la fiche produit', rose.unit === 'ml' && rose.stock === 2700 && choc.unit === 'g' && choc.stock === null);
+  check('Unité et stock enregistrés dans la matière première depuis la fiche produit', rose.unit === 'ml' && rose.stock === 2700 && choc.unit === 'g' && choc.stock === null);
 
   // Le stock des catégories suit les articles en stock du produit.
   const milk = async () => (await category('Lait')).stock;
@@ -387,19 +424,19 @@ try {
   await win.fill('input[aria-label="Filtrer"]', 'CAFE-ROSE');
   await win.locator('.table tbody tr button', { hasText: 'Mouvement' }).click();
   await win.locator('.modal .qty-wrap input').fill('6');
-  check('Réapprovisionnement trop grand : catégorie insuffisante signalée', (await win.locator('.cat-effect').innerText()).includes('insuffisant'));
+  check('Réapprovisionnement trop grand : matière première insuffisante signalée', (await win.locator('.cat-effect').innerText()).includes('insuffisant'));
   await win.locator('.modal .qty-wrap input').fill('2');
   await win.waitForTimeout(250);
   await win.screenshot({ path: join(shots, '44-mouvement-categories.png') });
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   check('Réapprovisionnement de 2 articles : lait 550 → 350 ml', (await milk()) === 350);
-  await win.locator('.seg button', { hasText: 'Catégories' }).click();
+  await win.locator('.seg button', { hasText: 'Matières premières' }).click();
   await win.waitForTimeout(600);
-  check('Écran Stocks : catégorie à jour aussitôt', /350\s*ml/.test(await win.locator('.table tbody tr', { hasText: 'Lait' }).innerText()));
+  check('Écran Stocks : matière première à jour aussitôt', /350\s*ml/.test(await win.locator('.table tbody tr', { hasText: 'Lait' }).innerText()));
   await win.locator('.table tbody tr', { hasText: 'Lait' }).click();
   await win.waitForTimeout(600);
-  check('Mouvements de la catégorie : le produit est nommé', (await win.locator('.panel-side').innerText()).includes('Utilisé par un produit') && (await win.locator('.panel-side').innerText()).includes('Café à la rose'));
+  check('Mouvements de la matière première : le produit est nommé', (await win.locator('.panel-side').innerText()).includes('Utilisé par un produit') && (await win.locator('.panel-side').innerText()).includes('Café à la rose'));
   await win.screenshot({ path: join(shots, '45-stock-categorie-utilisee.png') });
   await win.evaluate((id) => window.jarmonie.api.request('POST', '/stock/adjustments', { productId: id, mode: 'set', value: 10, reason: 'inventaire' }), rosePid);
   check('Inventaire de 12 à 10 : le lait revient', (await milk()) === 550);
@@ -410,7 +447,7 @@ try {
   const post = (url, body) => win.evaluate(([u, b]) => window.jarmonie.api.request('POST', u, b), [url, body]);
   await post('/stock/adjustments', { categoryId: rose.id, mode: 'set', value: 700, reason: 'inventaire' });
   await nav('Stocks');
-  await win.locator('.seg button', { hasText: 'Catégories' }).click();
+  await win.locator('.seg button', { hasText: 'Matières premières' }).click();
   const row = win.locator('.table tbody tr', { hasText: 'Eaux florales' });
   await win.waitForFunction(() => [...document.querySelectorAll('.table tbody tr')].some((r) => r.innerText.includes('Eaux florales') && /700\s*ml/.test(r.innerText)), null, { timeout: 15000 });
   await row.click();
@@ -420,11 +457,11 @@ try {
   const far = await post('/sales', { idempotencyKey: crypto.randomUUID(), lines: [{ productId: roseProduct.id, quantity: 6 }], discount: { type: 'none' }, payment: { method: 'carte' }, expectedTotal: 36000 });
   const t0 = Date.now();
   const live = await win.waitForFunction(() => [...document.querySelectorAll('.table tbody tr')].some((r) => r.innerText.includes('Eaux florales') && /520\s*ml/.test(r.innerText)), null, { timeout: 15000 }).then(() => true, () => false);
-  check('Écran Stocks ouvert : la catégorie baisse toute seule après une vente faite ailleurs', far.ok && live, `700 → 520 ml en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  check('Écran Stocks ouvert : la matière première baisse toute seule après une vente faite ailleurs', far.ok && live, `700 → 520 ml en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await win.waitForTimeout(700);
   check('Mouvements affichés tout seuls', (await win.locator('.panel-side').innerText()).replace(/\s/g, ' ').includes('180 ml'));
   const alerts = (await win.locator('.toast').allInnerTexts()).join(' | ').replace(/\s+/g, ' ');
-  check('Notifications : stock bas du produit et de la catégorie', alerts.includes('Stock bas : Café à la rose') && alerts.includes('Stock bas : catégorie Eaux florales'), alerts);
+  check('Notifications : stock bas du produit et de la matière première', alerts.includes('Stock bas : Café à la rose') && alerts.includes('Stock bas : matière première Eaux florales'), alerts);
   await win.screenshot({ path: join(shots, '42-stocks-en-direct.png') });
   await post('/stock/adjustments', { categoryId: rose.id, mode: 'set', value: 20, reason: 'inventaire' });
   const poor = await win.waitForSelector('.toast:has-text("pas assez pour un article")', { timeout: 15000 }).then((t) => t.innerText(), () => '');
@@ -433,16 +470,16 @@ try {
   check('Produit : 10 → 4 dans Stocks', /\b4\b/.test(await win.locator('.table tbody tr', { hasText: 'Café à la rose' }).innerText().catch(() => '')) || (await api('/products?q=CAFE-ROSE')).products[0].stock === 4);
 
   // Catégories : recherche et filtres.
-  await nav('Catégories');
+  await nav('Matières premières');
   const cards = async () => (await win.locator('article.cat-card .name').allInnerTexts()).join(', ');
-  await win.fill('input[aria-label="Rechercher une catégorie"]', 'cereales');
-  check('Catégories : recherche sans accents ni majuscules', (await cards()) === 'Céréales & Granola', await cards());
-  await win.fill('input[aria-label="Rechercher une catégorie"]', 'zzz');
-  check('Catégories : aucun résultat, retour proposé', (await win.locator('button', { hasText: 'Tout afficher' }).count()) === 1);
+  await win.fill('input[aria-label="Rechercher une matière première"]', 'cereales');
+  check('Matières premières : recherche sans accents ni majuscules', (await cards()) === 'Céréales & Granola', await cards());
+  await win.fill('input[aria-label="Rechercher une matière première"]', 'zzz');
+  check('Matières premières : aucun résultat, retour proposé', (await win.locator('button', { hasText: 'Tout afficher' }).count()) === 1);
   await win.locator('button', { hasText: 'Tout afficher' }).click();
   await win.locator('.seg button', { hasText: 'Rupture' }).click();
   await win.waitForTimeout(300);
-  check('Catégories : filtre Rupture', (await cards()) === 'Eaux florales', await cards());
+  check('Matières premières : filtre Rupture', (await cards()) === 'Eaux florales', await cards());
   await win.locator('.seg button', { hasText: 'Toutes' }).click();
   await win.waitForTimeout(300);
   await win.screenshot({ path: join(shots, '43-categories-recherche.png') });
@@ -478,17 +515,142 @@ try {
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   const jan = (await api('/hr/month?month=2026-01')).rows[0];
-  check('Pointage ajouté à la main : 8 h 30 à l’heure de Tunis, salaire estimé', jan.minutes === 510 && jan.estimate === 51000 && (await api('/hr/entries?month=2026-01')).entries[0].clockIn === '2026-01-05T07:00:00.000Z', `${jan.minutes} min · ${jan.estimate}`);
+  check('Pointage ajouté à la main : 08:00 → 16:30 = 7 h 30 (pause de midi non comptée), salaire estimé', jan.minutes === 450 && jan.estimate === 45000 && (await api('/hr/entries?month=2026-01')).entries[0].clockIn === '2026-01-05T07:00:00.000Z', `${jan.minutes} min · ${jan.estimate}`);
   await win.locator('.seg button', { hasText: 'Heures du mois' }).click();
   await win.waitForTimeout(300);
   await win.screenshot({ path: join(shots, '35-heures-mois.png') });
   check('Barre de navigation sans défilement avec Personnel', await win.evaluate(() => { const n = document.querySelector('.nav'); return n.scrollHeight <= n.clientHeight + 1; }));
 
+  // Paie : salaire au mois, semaine de 50 h, congé travaillé, prime, avance, journées sans pointage corrigées.
+  const req = (method, path, body) => win.evaluate(([m, p, b]) => window.jarmonie.api.request(m, p, b), [method, path, body]);
+  const sami = (await api('/hr/employees')).employees.find((e) => e.name === 'Sami Trabelsi');
+  await req('PUT', `/hr/employees/${sami.id}`, { name: sami.name, position: 'Barista', payType: 'mois', payRate: 1_200_000 });
+  const nov = (d) => `2026-11-${String(d).padStart(2, '0')}`;
+  // `h` heures de travail depuis 08:00 : au-delà de 5 h, la pause 13 h → 14 h est passée (non comptée).
+  const shift = (d, h) => ({ employeeId: sami.id, clockIn: `${nov(d)}T08:00:00+01:00`, clockOut: new Date(Date.parse(`${nov(d)}T08:00:00+01:00`) + (h > 5 ? h + 1 : h) * 3600_000).toISOString() });
+  for (const [d, h] of [[2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 10], [9, 8], [10, 8], [11, 8], [12, 8], [13, 8], [14, 8]]) await req('POST', '/hr/entries', shift(d, h));
+  await req('POST', '/hr/leaves', { employeeId: sami.id, kind: 'conge', fromDay: nov(11), toDay: nov(11), note: 'Congé posé' });
+  const paySum = async () => (await api(`/hr/pay/employees/${sami.id}?month=2026-11`)).summary;
+  await win.locator('.seg button', { hasText: 'Paie' }).click();
+  for (let i = 0; i < 24 && (await win.locator('.month-nav strong').innerText()).toLowerCase() !== 'novembre 2026'; i++) await win.locator('button[aria-label="Mois précédent"]').click();
+  const card = win.locator('.pay-person[aria-label="Fiche de Sami Trabelsi"]');
+  await card.waitFor();
+  await win.waitForTimeout(300);
+  await win.screenshot({ path: join(shots, '70-paie-mois.png') });
+  check('Paie : liste simple, montant à payer et points à vérifier', /À payer/.test(await card.innerText()) && /à vérifier/.test(await card.innerText()));
+  await card.click();
+  await win.waitForSelector('.pay-hero');
+  const head = await win.locator('.page-head .sub').innerText();
+  check('Fiche : salaire du mois et prix d’une heure (1 200 / 4) / 8', /1\s?200,000 TND/.test(head) && head.includes('37,500 TND'), head);
+  check('Horaires normaux affichés : 08:00 → 13:00, pause, 14:00 → 17:00 = 8 h', (await win.locator('.page-body').innerText()).includes('08:00 → 13:00, pause, 14:00 → 17:00'));
+  let ps = await paySum();
+  check('50 h dans la semaine : 2 h supplémentaires, prix à fixer signalé', ps.minutes.overtime === 120 && ps.lines.find((l) => l.key === 'hs')?.amount === null && (await win.locator('.pay-top .notice.warning').innerText()).includes('pas encore fixé'), JSON.stringify(ps.minutes));
+  check('Congé travaillé : 8 h × 37,500 × 0,5 = 150,000', ps.lines.find((l) => l.key === 'conge')?.amount === 150_000);
+  await win.waitForTimeout(250);
+  await win.screenshot({ path: join(shots, '71-paie-recapitulatif.png') });
+
+  await win.locator('.pay-top button', { hasText: 'Ajouter une prime' }).click();
+  await win.fill('.modal input[aria-label="Montant en TND"]', '100');
+  await win.locator('.modal .chip', { hasText: 'Objectif atteint' }).click();
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  await win.locator('.pay-top button', { hasText: 'Donner une avance' }).click();
+  await win.fill('.modal input[aria-label="Montant en TND"]', '200');
+  await win.fill('.modal input[name=day]', nov(15));
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '72-avance.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  ps = await paySum();
+  check('Prime ajoutée et avance déduite une seule fois', ps.bonuses === 100_000 && ps.advances === 200_000 && ps.balance === 1_200_000 + 150_000 + 100_000 - 200_000, `${ps.balance}`);
+  check('Montant à payer affiché en grand', (await win.locator('.pay-hero-v').innerText()).replace(/\s/g, '').startsWith('1250,000'));
+
+  const tue = win.locator('.pay-day', { hasText: 'mardi 24 novembre' });
+  check('Jour prévu sans pointage : « Pas de pointage »', (await tue.innerText()).includes('Pas de pointage'));
+  await tue.locator('button', { hasText: 'Modifier' }).click();
+  await win.locator('.modal .pay-method', { hasText: 'Absent' }).click();
+  await win.locator('.modal .chip', { hasText: 'Absence non justifiée' }).click();
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '73-correction-journee.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  await win.waitForSelector('.pay-day:has-text("mardi 24 novembre") .badge.out');
+  // Pointage oublié : « Présent » remplit la journée normale, la pause n'est pas comptée.
+  await win.locator('.pay-day', { hasText: 'mercredi 25 novembre' }).locator('button', { hasText: 'Modifier' }).click();
+  await win.locator('.modal .pay-method', { hasText: 'Présent' }).click();
+  check('Présent : journée normale proposée, total 8 h (pause retirée)', (await win.inputValue('.modal input[name=from-0]')) === '08:00' && (await win.inputValue('.modal input[name=to-0]')) === '17:00' && (await win.locator('.modal .pay-big').innerText()).includes('8 h'));
+  await win.locator('.modal .chip', { hasText: 'Oubli de pointage' }).click();
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  const plan = await api(`/hr/plan?employeeId=${sami.id}&month=2026-11`);
+  check('Pointage oublié ajouté : 08:00 → 17:00 compte 8 h', plan.weeks.flatMap((w) => w.days).find((d) => d.day === nov(25))?.minutes === 480);
+  const wed = await win.locator('.pay-day', { hasText: 'mercredi 11 novembre' }).innerText();
+  check('Congé travaillé : « Présent » et « pendant un congé »', /Présent/.test(wed) && /pendant un congé/.test(wed), wed.replace(/\s+/g, ' '));
+  ps = await paySum();
+  check('Absence enregistrée : comptée, rien de retiré pour l’instant', ps.absenceDays === 1 && ps.pending.some((p) => p.includes('rien n’est retiré')) && ps.balance === 1_200_000 + 150_000 + 100_000 - 200_000);
+  await win.screenshot({ path: join(shots, '74-planning.png') });
+
+  await win.locator('.pay-op', { hasText: 'Avance' }).locator('button', { hasText: 'Modifier' }).click();
+  await win.fill('.modal input[aria-label="Montant en TND"]', '150');
+  await win.locator('.modal .chip', { hasText: 'Mauvais montant' }).click();
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  await win.waitForSelector('.pay-op.voided');
+  ps = await paySum();
+  check('Avance modifiée : l’ancienne reste visible barrée, une seule déduite', ps.advances === 150_000 && (await win.locator('.pay-op').count()) === 3);
+  await win.locator('.pay-op.voided').scrollIntoViewIfNeeded();
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '75-primes-avances.png') });
+
+  await win.locator('.pay-top .notice button', { hasText: 'Ouvrir les réglages' }).click();
+  check('Réglages : horaires 08:00 / 13:00 / 14:00 / 17:00', (await win.inputValue('.modal input[name=start]')) === '08:00' && (await win.inputValue('.modal input[name=breakStart]')) === '13:00' && (await win.inputValue('.modal input[name=breakEnd]')) === '14:00' && (await win.inputValue('.modal input[name=end]')) === '17:00');
+  await win.fill('.modal input[name=overtimeCoef]', '1,25');
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '76-parametres-paie.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  ps = await paySum();
+  check('Heures supplémentaires × 1,25 : 2 h × 37,500 × 1,25 = 93,750 ajoutés', ps.lines.find((l) => l.key === 'hs')?.amount === 93_750 && ps.balance === 1_200_000 + 150_000 + 93_750 + 100_000 - 150_000, `${ps.balance}`);
+  await win.locator('.page-body').evaluate((el) => el.scrollTo(0, 0));
+  await win.waitForTimeout(300);
+  await win.screenshot({ path: join(shots, '77-paie-recapitulatif-complet.png') });
+  // Salaire payé : on le marque, il apparaît partout comme payé.
+  await win.locator('.pay-top button', { hasText: 'Marquer le salaire comme payé' }).click();
+  check('Payer : montant calculé proposé', (await win.inputValue('.modal input[aria-label="Montant payé en TND"]')).replace(/\s/g, '') === '1393,750');
+  await win.locator('.modal .pay-method', { hasText: 'Espèces' }).click();
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '79-salaire-paye.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  await win.waitForSelector('.pay-paid-card');
+  ps = await paySum();
+  check('Salaire de novembre marqué payé (1 393,750 TND, espèces)', ps.paid?.amount === 1_393_750 && ps.paid?.method === 'especes' && (await win.locator('.pay-paid-card').innerText()).includes('payé'));
+  await win.locator('.pay-top button', { hasText: 'Ajouter une prime' }).click();
+  check('Prime sur un mois déjà payé : avertissement', (await win.locator('.modal .notice.warning').innerText()).includes('déjà payé'));
+  await win.locator('.modal-foot .btn', { hasText: 'Annuler' }).click();
+  await win.locator('.pay-details summary', { hasText: 'Historique des modifications' }).click();
+  const hist = win.locator('.pay-details tr', { hasText: 'État du jour changé' });
+  await hist.scrollIntoViewIfNeeded();
+  await win.screenshot({ path: join(shots, '78-historique-corrections.png') });
+  check('Historique : modification tracée avec motif et auteur', (await hist.innerText()).includes('Absence non justifiée'));
+  await win.locator('.page-head button', { hasText: 'Retour' }).click();
+  await card.waitFor();
+  check('Liste de paie : « Payé le … » sur la carte de l’employé', (await card.innerText()).includes('Payé le'));
+  await win.screenshot({ path: join(shots, '80-paie-liste-payee.png') });
+  // Mon salaire : compte sans fiche employé → message clair.
+  await win.locator('.nav-user').click();
+  await win.locator('.menu-link', { hasText: 'Mon salaire' }).click();
+  await win.waitForSelector('.modal:has-text("pas relié à une fiche employé")');
+  check('Mon salaire : compte non relié, message clair', true);
+  await win.locator('.modal-foot .btn', { hasText: 'Fermer' }).click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  await win.waitForSelector('.seg button:has-text("Aujourd’hui")');
+
   // Modifier un produit existant : catégories et quantités retrouvées.
   await nav('Produits');
   await win.fill('.toolbar .search input', 'CAFE-200');
   await win.locator('.admin-card', { hasText: 'Café crème' }).locator('button', { hasText: 'Modifier' }).click();
-  check('Fiche rouverte : catégories et quantités retrouvées', (await win.locator(`input[aria-label="Consommé de ${catName}"]`).inputValue()) === '200' && (await win.locator('input[aria-label="Consommé de Lait"]').inputValue()) === '150');
+  check('Fiche rouverte : matières premières et quantités retrouvées', (await win.locator(`input[aria-label="Consommé de ${catName}"]`).inputValue()) === '200' && (await win.locator('input[aria-label="Consommé de Lait"]').inputValue()) === '150');
   await win.locator('.modal-foot .btn', { hasText: 'Annuler' }).click();
 
   // Autorisations : compte limité au stock.

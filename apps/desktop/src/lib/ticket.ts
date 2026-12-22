@@ -1,6 +1,10 @@
 import { formatAmount, type CashReport, type Sale, type ShopSettings } from '@jarmonie/shared';
 
-/** Ticket thermique 80 mm (zone imprimable ≈ 72 mm). Utilisé pour l'aperçu et l'impression. */
+/**
+ * Ticket thermique 80 mm. Le contenu tient dans 64 mm, centré : beaucoup d'imprimantes 80 mm n'impriment
+ * réellement que 64 à 72 mm, et coupaient les bords gauche et droit d'un ticket de 72 mm.
+ * Tout est en noir pur : une imprimante thermique ne sait pas faire de gris, le gris devient flou ou pointillé.
+ */
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -61,14 +65,17 @@ export function ticketBody(sale: Sale, shop: ShopSettings, opts: TicketOptions =
       ${r.lines.map((l) => `<div class="small">${l.quantity} × ${esc(l.name)}${l.variant ? ` ${esc(l.variant)}` : ''}</div>`).join('')}`).join('')}
       <div class="row strong"><span>Net après retour</span><span>${formatAmount(sale.total - sale.refunded)}</span></div>` : ''}
     <div class="sep"></div>
-    <div class="center small">${esc(shop.ticketFooter)}</div>
+    <div class="footer">${esc(shop.ticketFooter)}</div>
   </div>`;
 }
 
 export const TICKET_CSS = `
-  .ticket { width: 72mm; margin: 0 auto; padding: 2mm 0 6mm; font: 11.5px/1.35 'Inter Variable', 'Segoe UI', Arial, sans-serif;
-            color: #000; font-variant-numeric: tabular-nums; }
-  .ticket .logo { display: block; width: 46mm; margin: 0 auto 2mm; filter: grayscale(1) contrast(1.8); }
+  .ticket { width: 64mm; margin: 0 auto; padding: 2mm 0 6mm; font: 500 11.5px/1.35 'Inter Variable', 'Segoe UI', Arial, sans-serif;
+            color: #000; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* Logo en noir plein, légèrement épaissi : « L'harmonie du goût préservée » reste net et gras à l'impression. */
+  .ticket .logo { display: block; width: 50mm; margin: 0 auto 2mm;
+                  filter: brightness(0) drop-shadow(0.25px 0 0 #000) drop-shadow(-0.25px 0 0 #000) drop-shadow(0 0.25px 0 #000); }
+  .ticket .footer { text-align: center; font-size: 12px; font-weight: 800; margin-top: 1mm; }
   .ticket .shop { text-align: center; font-size: 18px; font-weight: 700; margin-bottom: 1mm; }
   .ticket .center { text-align: center; }
   .ticket .small { font-size: 10.5px; }

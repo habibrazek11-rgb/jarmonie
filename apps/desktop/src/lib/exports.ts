@@ -2,10 +2,12 @@ import {
   can, categoryLevel, CHANNEL_LABELS, formatAmount, formatMinutes, GRANTS, itemsIn, LEAVE_KINDS, LEAVE_LABELS, qtyInput, pointsOf, ROLE_LABELS, stockLevel,
   type AuthSession, type CashReport, type CashSession, type Category, type ClubCustomer, type Employee, type Leave, type MonthRow, type Product, type RevenueReport,
   type StockMovement, type TimeEntry, type UserSummary,
+  CORRECTION_LABELS, DAY_STATUS_LABELS, formatCoef, PAY_KIND_LABELS, PLANNED_LABELS, PRESENCE_LABELS,
+  type HrCorrection, type PayOperation, type PayrollSettings, type PaySummary, type PlanWeek,
 } from '@jarmonie/shared';
 import { call } from './api';
 import { moveLabel } from './moves';
-import type { ReportColumn, ReportDoc, ReportSection } from './report';
+import type { ReportCell, ReportColumn, ReportDoc, ReportSection } from './report';
 
 /** Contenu du bouton « Télécharger » de chaque écran : toutes les lignes du filtre en cours, pas seulement la page affichée. */
 
@@ -30,7 +32,7 @@ export function productsReport(list: Product[], filterLabel: string | null, q: s
     title: 'Produits', file: 'produits', subtitle: filters(filterLabel, q), landscape: true, facts: [['Produits', String(list.length)]],
     sections: [{
       title: 'Liste des produits',
-      columns: [text('Référence'), code('Code-barres'), text('Produit'), text('Variante'), text('Catégories'), amount('Prix TND', false), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('Statut')],
+      columns: [text('Référence'), code('Code-barres'), text('Produit'), text('Variante'), text('Matières premières'), amount('Prix TND', false), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('Statut')],
       rows: list.map((p) => [p.sku, p.barcode, p.name, p.variant, p.categories.map((c) => c.name).join(', '), p.price > 0 ? p.price : null,
         p.trackStock ? qtyInput(p.stock, p.unit) : null, p.trackStock ? unit(p.unit) : 'non suivi', p.trackStock ? qtyInput(p.lowStockThreshold, p.unit) : null, p.active ? 'Actif' : 'Inactif']),
     }],
@@ -41,13 +43,13 @@ const categoryState = (c: Category) => (c.stock === null ? 'Non suivi' : LEVEL[c
 
 export function categoriesReport(list: Category[], rank: (c: Category) => number, value: (id: number) => number, filterLabel: string | null, q: string): ReportDoc {
   return {
-    title: 'Catégories', file: 'categories', subtitle: filters(filterLabel, q), landscape: true, facts: [['Catégories', String(list.length)]],
+    title: 'Matières premières', file: 'categories', subtitle: filters(filterLabel, q), landscape: true, facts: [['Matières premières', String(list.length)]],
     sections: [{
-      title: 'Liste des catégories',
-      columns: [number('N°'), text('Catégorie'), number('Produits'), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('État du stock'), text('À la vente'), amount('Valeur des produits TND', false)],
+      title: 'Liste des matières premières',
+      columns: [number('N°'), text('Matière première'), number('Produits'), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('État du stock'), text('À la vente'), amount('Valeur des produits TND', false)],
       rows: list.map((c) => [rank(c), c.name, c.productCount, c.stock === null ? null : qtyInput(c.stock, c.unit), unit(c.unit), c.stock === null ? null : qtyInput(c.lowStockThreshold, c.unit),
         categoryState(c), c.active ? 'Visible' : 'Masquée', value(c.id)]),
-      note: 'Valeur des produits : prix de vente × articles en stock. Un produit présent dans plusieurs catégories compte dans chacune.',
+      note: 'Valeur des produits : prix de vente × articles en stock. Un produit présent dans plusieurs matières premières compte dans chacune.',
     }],
   };
 }
@@ -66,16 +68,16 @@ export async function stockReport(o: { products: Product[] | null; categories: C
         : [p.sku, p.name, p.variant, null, null, null, null, 'Non suivi'])),
     }
     : {
-      title: 'Stock des catégories',
-      columns: [text('Catégorie'), number('Produits'), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('État')],
+      title: 'Stock des matières premières',
+      columns: [text('Matière première'), number('Produits'), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('État')],
       rows: o.categories!.map((c) => [c.name, c.productCount, c.stock === null ? null : qtyInput(c.stock, c.unit), unit(c.unit), c.stock === null ? null : qtyInput(c.lowStockThreshold, c.unit), categoryState(c)]),
     };
   return {
-    title: 'Stocks', file: o.products ? 'stocks-produits' : 'stocks-categories', landscape: true, subtitle: filters(o.filterLabel, o.q),
+    title: 'Stocks', file: o.products ? 'stocks-produits' : 'stocks-matieres-premieres', landscape: true, subtitle: filters(o.filterLabel, o.q),
     sections: [stock, {
       title: o.only ? `Mouvements de « ${o.only} »` : 'Mouvements de stock',
       note: movements.length === MOVES_MAX ? `Les ${MOVES_MAX} mouvements les plus récents.` : undefined,
-      columns: [text('Date'), text('Produit ou catégorie'), text('Mouvement'), number('Quantité'), text('Unité'), text('Ticket'), text('Utilisateur'), text('Note')],
+      columns: [text('Date'), text('Produit ou matière première'), text('Mouvement'), number('Quantité'), text('Unité'), text('Ticket'), text('Utilisateur'), text('Note')],
       rows: movements.map((m) => [at(m.createdAt), m.productName, moveLabel(m), qtyInput(m.delta, m.unit), unit(m.unit), m.saleTicket, m.userName, m.note]),
     }],
   };
@@ -121,7 +123,7 @@ export function revenueDoc(r: RevenueReport): ReportDoc {
     ],
     sections: [
       { title: 'Par jour', columns: [text('Jour'), number('Ventes', true), amount('Espèces'), amount('Carte'), amount('Total TND')], rows: r.daily.map((d) => [day(d.day), d.count, d.cash, d.card, d.total]) },
-      { title: 'Par catégorie', columns: [text('Catégorie'), number('Articles', true), amount('Total TND')], rows: r.byCategory.map((c) => [c.name, c.quantity, c.total]) },
+      { title: 'Par matière première', columns: [text('Matière première'), number('Articles', true), amount('Total TND')], rows: r.byCategory.map((c) => [c.name, c.quantity, c.total]) },
       { title: 'Meilleures ventes', note: 'Les 10 premiers produits.', columns: [text('Produit'), number('Articles'), amount('Total TND', false)], rows: r.topProducts.map((p) => [product(p), p.quantity, p.total]) },
       { title: 'Par caissier', columns: [text('Caissier'), number('Ventes', true), amount('Total TND')], rows: r.byCashier.map((c) => [c.name, c.count, c.total]) },
       { title: 'Par heure', columns: [text('Heure'), number('Ventes', true), amount('Total TND')], rows: r.hourly.filter((h) => h.count > 0).map((h) => [`${String(h.hour).padStart(2, '0')} h`, h.count, h.total]) },
@@ -183,6 +185,65 @@ export function staffDoc(o: { monthLabel: string; employees: Employee[]; rows: M
       {
         title: 'Équipe', columns: [text('Employé'), text('Poste'), code('Téléphone'), text('Embauche'), text('Compte'), text('Paie'), amount('Taux TND', false), text('Statut'), text('Note')],
         rows: o.employees.map((e) => [e.name, e.position, e.phone, day(e.hiredOn), e.username, pay(e), e.payRate, e.active ? 'Présent' : 'Parti', e.note]),
+      },
+    ],
+  };
+}
+
+const coefText = (c: number | null) => (c === null ? 'À configurer' : `× ${formatCoef(c)}`);
+const fileMonth = (label: string) => label.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').replace(/ /g, '-');
+const payRules = (s: PayrollSettings) => `Taux horaire normal = (salaire mensuel de base / ${s.weeksPerMonth}) / ${s.hoursPerDay}. Congé travaillé ${coefText(s.leaveCoef)}, au-delà de ${s.weeklyHours} h par semaine ${coefText(s.overtimeCoef)}. Solde estimé = salaire de base + majorations + primes − avances, avant CNSS et impôts.`;
+
+/** Paie du mois : un récapitulatif par employé (administrateur). */
+export function payrollDoc(o: { monthLabel: string; settings: PayrollSettings; summaries: PaySummary[] }): ReportDoc {
+  return {
+    title: 'Paie', file: `paie-${fileMonth(o.monthLabel)}`, landscape: true, subtitle: `Récapitulatif de paie : ${o.monthLabel}`,
+    facts: [['Employés', String(o.summaries.length)], ['Points à vérifier', String(o.summaries.reduce((n, s) => n + s.pending.length, 0))]],
+    sections: [{
+      title: `Paie — ${o.monthLabel}`, note: payRules(o.settings),
+      columns: [text('Employé'), text('Paie'), amount('Salaire de base TND'), text('Heures travaillées'), text('Heures en congé'), text('Heures supplémentaires'), amount('Majorations TND'), amount('Primes TND'), amount('Avances TND'), amount('Solde estimé TND'), text('À vérifier')],
+      rows: o.summaries.map((s) => [s.name, s.payType === 'mois' ? 'Au mois' : 'À l’heure', s.base, formatMinutes(s.minutes.worked), formatMinutes(s.minutes.leave), formatMinutes(s.minutes.overtime), s.additional, s.bonuses, s.advances, s.balance, s.pending.join(' ') || null]),
+    }],
+  };
+}
+
+/** Fiche de paie d'un employé : récapitulatif, majorations, planning, primes et avances, corrections. */
+export function paySheetDoc(o: { monthLabel: string; summary: PaySummary; settings: PayrollSettings; weeks: PlanWeek[]; operations: PayOperation[]; corrections: HrCorrection[] }): ReportDoc {
+  const s = o.summary;
+  const span = (x: HrCorrection['before']) => (!x ? null : x.status ? DAY_STATUS_LABELS[x.status] : `${at(x.clockIn ?? null) ?? '?'} → ${at(x.clockOut ?? null) ?? 'en cours'}`);
+  return {
+    title: `Paie — ${s.name}`, file: `paie-${fileMonth(s.name)}-${fileMonth(o.monthLabel)}`, landscape: true, subtitle: `Période : ${o.monthLabel}`,
+    facts: [['Salaire de base', s.base === null ? '—' : `${formatAmount(s.base)} TND`], ['Taux horaire', s.hourlyRate === null ? '—' : `${formatAmount(s.hourlyRate)} TND`], ['Solde estimé', s.balance === null ? '—' : `${formatAmount(s.balance)} TND`]],
+    sections: [
+      {
+        title: 'Récapitulatif', note: payRules(o.settings), columns: [text('Élément'), text('Valeur'), amount('Montant TND', false)],
+        rows: [
+          ['Salaire de base', s.payType === 'mois' ? 'Au mois' : `${formatMinutes(s.minutes.worked)} à l’heure`, s.base],
+          ['Heures travaillées', formatMinutes(s.minutes.worked), null],
+          ['Couvertes par le salaire de base', formatMinutes(s.minutes.covered), null],
+          ['Hors planning', formatMinutes(s.minutes.outside), null],
+          ['Travaillées pendant un congé', formatMinutes(s.minutes.leave), null],
+          ['Heures supplémentaires', formatMinutes(s.minutes.overtime), null],
+          ...s.lines.map((l): ReportCell[] => [l.label, `${formatMinutes(l.minutes)} ${coefText(l.coef)}${l.provisional ? ' (provisoire)' : ''}`, l.amount]),
+          ['Primes', null, s.bonuses],
+          ['Avances déjà remises', null, s.advances === 0 ? 0 : -s.advances],
+          ['Solde estimé', null, s.balance],
+          ...s.pending.map((p): ReportCell[] => ['À vérifier', p, null]),
+        ],
+      },
+      {
+        title: 'Planning et présence', columns: [text('Jour'), text('Prévu'), text('Pointages'), text('Heures'), text('Dont supplémentaires'), text('Présence réelle'), text('Motif')],
+        rows: o.weeks.flatMap((w) => w.days).filter((d) => d.inPeriod).map((d) => [
+          day(d.day), PLANNED_LABELS[d.planned], d.entries.map((e) => `${at(e.clockIn)} → ${at(e.clockOut) ?? (e.forgotten ? 'oublié' : 'en cours')}`).join(' ; ') || null,
+          d.minutes ? formatMinutes(d.minutes) : null, d.overtimeMinutes ? formatMinutes(d.overtimeMinutes) : null, PRESENCE_LABELS[d.presence], d.mark?.reason ?? null]),
+      },
+      {
+        title: 'Primes et avances', columns: [text('Date'), text('Type'), amount('Montant TND', false), text('Motif ou note'), text('Enregistré par'), text('État')],
+        rows: o.operations.map((x) => [day(x.day), PAY_KIND_LABELS[x.kind], x.amount, x.reason, x.userName, x.voidedAt ? `${x.replacedById ? 'Corrigée' : 'Annulée'} : ${x.voidReason}` : 'Comptée']),
+      },
+      {
+        title: 'Corrections', columns: [text('Quand'), text('Journée'), text('Correction'), text('Avant'), text('Après'), text('Motif'), text('Par')],
+        rows: o.corrections.map((c) => [at(c.createdAt), day(c.day), CORRECTION_LABELS[c.action], span(c.before), span(c.after), c.reason, c.userName]),
       },
     ],
   };

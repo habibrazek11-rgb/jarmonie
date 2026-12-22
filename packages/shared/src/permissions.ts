@@ -25,6 +25,8 @@ export type Permission =
   | 'hr.clock'
   /** Employés, salaires, correction des pointages, congés. */
   | 'hr.manage'
+  /** Paie : salaires, primes, avances, récapitulatif et paramètres de paie. Réservé à l'administrateur (jamais accordable). */
+  | 'pay.manage'
   /** Club : liste complète et exports, paliers, récompenses, messages. Réservé à l'administrateur (jamais accordable). */
   | 'club.manage';
 
@@ -42,7 +44,7 @@ export const GRANTS: readonly { perm: Permission; label: string; hint: string }[
   { perm: 'cash.manage', label: 'Historique des caisses', hint: 'Rapports Z des jours passés' },
   { perm: 'stock.read', label: 'Voir les stocks', hint: 'Quantités, mouvements et alertes' },
   { perm: 'stock.write', label: 'Modifier les stocks', hint: 'Réapprovisionnement et inventaire' },
-  { perm: 'catalog.write', label: 'Modifier le catalogue', hint: 'Produits, prix, catégories et photos' },
+  { perm: 'catalog.write', label: 'Modifier le catalogue', hint: 'Produits, prix, matières premières et photos' },
   { perm: 'reports.read', label: 'Voir les revenus', hint: 'Chiffre d’affaires et statistiques' },
   { perm: 'hr.manage', label: 'Gérer le personnel', hint: 'Employés, salaires, pointages et congés' },
   { perm: 'settings.write', label: 'Boutique et ticket', hint: 'Adresse, message du ticket, remises' },

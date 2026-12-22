@@ -76,7 +76,7 @@ export async function setLinks(c: PoolClient, product: { id: number; label: stri
   const next: LinkInput[] = links ?? old.map((o) => ({ categoryId: o.category_id, quantity: o.quantity }));
   const ids = next.map((l) => l.categoryId);
   let categories = await lockCategories(c, [...ids, ...old.map((o) => o.category_id as number)]);
-  if (ids.some((id) => !categories.has(id))) throw new ApiError('VALIDATION', 'Une des catégories choisies n’existe plus : rechargez l’écran.');
+  if (ids.some((id) => !categories.has(id))) throw new ApiError('VALIDATION', 'Une des matières premières choisies n’existe plus : rechargez l’écran.');
   if (next.some((l) => l.unit || l.stock !== undefined)) {
     await completeCategories(c, next, user);
     categories = await lockCategories(c, [...categories.keys()]);
@@ -84,7 +84,7 @@ export async function setLinks(c: PoolClient, product: { id: number; label: stri
 
   // Retours d'abord : une catégorie retirée ou moins consommée libère son stock.
   for (const o of old) {
-    if (o.drawn > 0 && !ids.includes(o.category_id)) await drawFrom(c, categories.get(o.category_id)!, -o.drawn, after.items, user, `${product.label} : catégorie retirée du produit`);
+    if (o.drawn > 0 && !ids.includes(o.category_id)) await drawFrom(c, categories.get(o.category_id)!, -o.drawn, after.items, user, `${product.label} : matière première retirée du produit`);
   }
   const drawn: number[] = [];
   for (const l of next) {

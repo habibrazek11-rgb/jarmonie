@@ -14,3 +14,6 @@ db_link
 
 # Sauvegardes locales de la base (données privées)
 backups/
+
+# Captures des tests de bout en bout : générées sur le poste, jamais versionnées
+docs/captures/

@@ -27,7 +27,7 @@ export function useStockAlerts(products: Product[], categories: Category[]): { l
   const toast = useToast();
   const known = useRef<Map<string, Level> | null>(null);
   const all = useMemo<StockAlert[]>(() => [
-    ...categories.map((c) => ({ key: `c${c.id}`, level: categoryLevel(c), name: `catégorie ${c.name}`, left: formatQty(c.stock ?? 0, c.unit), empty: !c.stock, items: -1, focus: { category: c } })),
+    ...categories.map((c) => ({ key: `c${c.id}`, level: categoryLevel(c), name: `matière première ${c.name}`, left: formatQty(c.stock ?? 0, c.unit), empty: !c.stock, items: -1, focus: { category: c } })),
     ...products.map((p) => ({ key: `p${p.id}`, level: productLevel(p), name: [p.name, p.variant].filter(Boolean).join(' '), left: formatQty(p.stock, p.unit), empty: p.stock <= 0, items: itemsIn(p), focus: { product: p } })),
   ], [products, categories]);
   const list = useMemo(
@@ -110,7 +110,7 @@ export function StockAlertsPanel({ list, todo, onOpen, onClub }: { list: StockAl
           ) : (
             <button key={key} className="alert-row" onClick={() => onOpen(focus)}>
               <Thumb src={focus.category.imageUrl} />
-              <span><span className="cell-title">{focus.category.name}</span><span className="cell-sub">Catégorie · {focus.category.productCount} produit{focus.category.productCount > 1 ? 's' : ''}</span></span>
+              <span><span className="cell-title">{focus.category.name}</span><span className="cell-sub">Matière première · {focus.category.productCount} produit{focus.category.productCount > 1 ? 's' : ''}</span></span>
               <CategoryStockBadge c={focus.category} />
             </button>
           )))}

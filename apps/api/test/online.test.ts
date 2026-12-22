@@ -36,7 +36,7 @@ describe('Plusieurs postes sur le même serveur', () => {
 
   it('réponses compressées sur le serveur en ligne', async () => {
     const app = await buildApp({ pool: ctx.pool, jwtSecret: randomBytes(32).toString('hex'), compress: true });
-    for (let i = 0; i < 12; i++) await req('POST', '/categories', { name: `Catégorie ${i}`, color: 'ink' });
+    for (let i = 0; i < 12; i++) await req('POST', '/categories', { name: `Matière première ${i}`, color: 'ink' });
     const token = (await app.inject({ method: 'POST', url: '/auth/login', payload: { username: 'admin', password: 'motdepasse' } })).json().token;
     const r = await app.inject({ url: '/categories', headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'gzip' } });
     expect(r.headers['content-encoding']).toBe('gzip');
