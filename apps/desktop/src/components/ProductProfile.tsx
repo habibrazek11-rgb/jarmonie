@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatAmount, formatQty, type Product, type ProductStats, type StockMovement } from '@jarmonie/shared';
+import { formatAmount, formatPercent, formatQty, productMargin, type Product, type ProductStats, type StockMovement } from '@jarmonie/shared';
 import { useSession } from '../session';
 import { call, errorMessage } from '../lib/api';
 import { moveLabel } from '../lib/moves';
@@ -38,6 +38,7 @@ export function ProductProfile({ product: p, onClose, onEdit, onDelete }: { prod
         <div className="product-profile-photo"><Photo src={p.imageUrl} alt={fullName(p)} /></div>
         <div className="stack">
           <div className="profile-id">
+            {p.family && <span className="family-tag"><Icon name="tag" size={12} />Famille {p.family}</span>}
             <span className="cell-sub admin-meta"><span className="cat-dot" />{p.categories.map((c) => c.name).join(' + ') || 'Sans matière première'}{!p.active && <span className="badge neutral">Retiré de la vente</span>}</span>
             <h2>{p.name}</h2>
             <span className="cell-sub num">{[p.variant, p.sku, p.barcode].filter(Boolean).join(' · ')}</span>
@@ -46,6 +47,7 @@ export function ProductProfile({ product: p, onClose, onEdit, onDelete }: { prod
           <StockLevel p={p} />
         </div>
       </div>
+      <PriceDetails p={p} />
       {error ? <div className="notice danger" role="alert"><Icon name="alert" />{error}</div> : (
         <div className="grid-2">
           <section>
@@ -75,6 +77,26 @@ export function ProductProfile({ product: p, onClose, onEdit, onDelete }: { prod
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Prix d'achat, remise fournisseur, prix d'achat net, bénéfice et marge. */
+function PriceDetails({ p }: { p: Product }) {
+  const m = productMargin(p);
+  return (
+    <section>
+      <h3 className="profile-title">Prix et marge</h3>
+      {!m ? <span className="cell-sub">Prix d’achat non renseigné : saisissez-le dans « Modifier » ou lors d’un réapprovisionnement pour connaître la marge.</span> : (
+        <dl className="profile-list profile-cols">
+          <div><dt>Prix d’achat</dt><dd className="num">{formatAmount(p.purchasePrice!)} TND</dd></div>
+          <div><dt>Remise fournisseur</dt><dd className="num">{p.purchaseDiscount ? `−${formatAmount(p.purchaseDiscount)} TND` : '—'}</dd></div>
+          <div><dt>Prix d’achat net</dt><dd className="num">{formatAmount(m.net)} TND</dd></div>
+          <div><dt>Prix de vente</dt><dd className="num">{formatAmount(p.price)} TND</dd></div>
+          <div><dt>{m.profit < 0 ? 'Perte par article' : 'Bénéfice par article'}</dt><dd className={`num${m.profit < 0 ? ' text-danger' : ''}`}>{formatAmount(Math.abs(m.profit))} TND</dd></div>
+          <div><dt>Marge</dt><dd className={`num${m.profit < 0 ? ' text-danger' : ''}`}>{m.margin === null ? '—' : `${formatPercent(m.margin)} %`}</dd></div>
+        </dl>
+      )}
+    </section>
   );
 }
 

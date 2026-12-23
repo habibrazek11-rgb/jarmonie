@@ -52,7 +52,7 @@ describe.skipIf(!TEST_URL)('Paie : planning, heures supplémentaires, primes et 
     const a = api(ctx, 'admin');
     expect((await a.get('/hr/pay/settings')).json().settings).toEqual({
       schedule: { start: '08:00', breakStart: '13:00', breakEnd: '14:00', end: '17:00' },
-      weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 1500, overtimeCoef: null,
+      weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 1500, restCoef: 1500, overtimeCoef: null, deductSick: false,
     });
     expect((await a.put('/hr/pay/settings', { weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 900, overtimeCoef: null })).statusCode).toBe(400);
     // Horaires : heures par jour et seuil hebdomadaire calculés, journée en heures entières.
@@ -117,18 +117,20 @@ describe.skipIf(!TEST_URL)('Paie : planning, heures supplémentaires, primes et 
     await a.put('/hr/pay/settings', { weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 1500, overtimeCoef: 1250 });
   });
 
-  it('journée sans pointage : à vérifier, puis qualifiée absence avec motif et auteur ; retenue en attente', async () => {
+  it('journée sans pointage : à vérifier, puis qualifiée absence avec motif et auteur ; une journée retirée', async () => {
     // Mardi 24 : aucun pointage.
     expect((await planDay(day(24))).presence).toBe('a_verifier');
     expect((await fixDay({ day: day(24), status: 'absence', entries: [span(day(24), 8)], reason: 'x' })).statusCode).toBe(400);
     expect((await fixDay({ day: day(24), status: 'absence', entries: [], reason: '' })).statusCode).toBe(400);
     expect((await as(managerToken, 'PUT', '/hr/days', { employeeId, day: day(24), status: 'absence', entries: [], reason: 'Absent sans prévenir' })).statusCode).toBe(200);
-    expect(await planDay(day(24))).toMatchObject({ planned: 'travail', presence: 'absence', mark: { reason: 'Absent sans prévenir', userName: 'Responsable RH' } });
+    // La journée rejoint aussi l'onglet Congés (absence d'un jour).
+    expect(await planDay(day(24))).toMatchObject({ planned: 'absence', presence: 'absence', mark: { reason: 'Absent sans prévenir', userName: 'Responsable RH' } });
     const s = (await summary()).summary;
     expect(s.absenceDays).toBe(1);
-    expect(s.pending.join(' ')).toContain('rien n’est retiré du salaire');
-    // Rien n'est déduit pour l'absence.
-    expect(s.balance).toBe(s.base! + s.additional + s.bonuses - s.advances);
+    // Une journée = 1 200 ÷ 4 ÷ 6 = 50,000 TND. Les autres jours sans pointage sont avant la création de la fiche : pas retirés.
+    expect(s.pending.join(' ')).toContain('1 jour d’absence retiré du salaire : − 50,000 TND');
+    expect(s.deduction).toMatchObject({ dayValue: 50_000, absence: 1, unverified: 0, amount: 50_000 });
+    expect(s.balance).toBe(s.base! + s.additional + s.bonuses - s.advances - 50_000);
     expect((await plan()).corrections.find((c) => c.day === day(24))).toMatchObject({ action: 'journee_qualifiee', after: { status: 'absence' }, userName: 'Responsable RH' });
     // Pointage oublié ajouté : la journée redevient travaillée et ses heures comptent.
     const worked = s.minutes.worked;
@@ -231,5 +233,88 @@ describe.skipIf(!TEST_URL)('Paie : planning, heures supplémentaires, primes et 
     expect((await c.get(`/hr/pay/employees/${employeeId}?month=${MONTH}`)).statusCode).toBe(403);
     // Fiche avec salaire payé : non supprimable.
     expect((await a.del(`/hr/employees/${employeeId}`)).statusCode).toBe(409);
+  });
+
+  it('jour marqué « Maladie » et dimanche travaillé payé × 1,5', async () => {
+    expect((await fixDay({ day: day(27), status: 'maladie', entries: [], reason: 'Certificat médical' })).statusCode).toBe(200);
+    expect((await planDay(day(27))).presence).toBe('maladie');
+    expect((await summary()).summary.sickDays).toBeGreaterThanOrEqual(1);
+    // Dimanche 29 : jour de repos, 2 h travaillées.
+    expect((await fixDay({ day: day(29), status: null, entries: [span(day(29), 2)], reason: 'Inventaire' })).statusCode).toBe(200);
+    const s = (await summary()).summary;
+    const repos = s.lines.find((l) => l.key === 'repos' || l.key === 'repos_hs');
+    expect(repos).toMatchObject({ coef: 1500 });
+    expect(s.minutes.rest).toBe(120);
+    // Coefficient réglable, enregistré avec les autres réglages.
+    const cur = (await api(ctx, 'admin').get('/hr/pay/settings')).json().settings;
+    const saved = await api(ctx, 'admin').put('/hr/pay/settings', { ...cur, restCoef: 2000 });
+    expect(saved.json().settings.restCoef).toBe(2000);
+    expect((await summary()).summary.lines.find((l) => l.key === 'repos' || l.key === 'repos_hs')!.coef).toBeGreaterThanOrEqual(2000);
+    await api(ctx, 'admin').put('/hr/pay/settings', cur);
+  });
+
+  it('fiche de paie et onglet Congés tenus ensemble ; un pointage rend la journée présente', async () => {
+    const a = api(ctx, 'admin');
+    const id = (await a.post('/hr/employees', { name: 'Leila Congés', payType: 'mois', payRate: 1_200_000 })).json().employee.id as number;
+    const fix = (body: object) => a.put('/hr/days', { employeeId: id, reason: 'Test', entries: [], ...body });
+    const leaves = async () => ((await a.get('/hr/leaves')).json().leaves as { id: number; employeeId: number; kind: string; fromDay: string; toDay: string }[])
+      .filter((l) => l.employeeId === id).map((l) => `${l.kind} ${l.fromDay.slice(8)}→${l.toDay.slice(8)}`).sort();
+    const dayOf = async (d: string, month = MONTH) => ((await a.get(`/hr/plan?employeeId=${id}&month=${month}`)).json().weeks as PlanWeek[])
+      .flatMap((w) => w.days).find((x) => x.day === d)!;
+
+    // Absent depuis la fiche de paie : la journée apparaît dans l'onglet Congés ; le lendemain prolonge la même période.
+    expect((await fix({ day: day(2), status: 'absence' })).statusCode).toBe(200);
+    expect(await leaves()).toEqual(['absence 02→02']);
+    await fix({ day: day(3), status: 'absence' });
+    expect(await leaves()).toEqual(['absence 02→03']);
+    // Finalement présent lundi : le jour quitte la période.
+    expect((await fix({ day: day(2), status: null, entries: [span(day(2), 8)] })).statusCode).toBe(200);
+    expect(await leaves()).toEqual(['absence 03→03']);
+
+    // Congé saisi dans l'onglet Congés : visible dans la fiche de paie.
+    expect((await a.post('/hr/leaves', { employeeId: id, kind: 'conge', fromDay: day(9), toDay: day(13) })).statusCode).toBe(201);
+    expect(await dayOf(day(10))).toMatchObject({ planned: 'conge', presence: 'conge' });
+    // Malade le mercredi : la période est coupée en deux, le mercredi devient une maladie.
+    await fix({ day: day(11), status: 'maladie' });
+    expect(await leaves()).toEqual(['absence 03→03', 'conge 09→10', 'conge 12→13', 'maladie 11→11']);
+    expect(await dayOf(day(11))).toMatchObject({ planned: 'maladie', presence: 'maladie' });
+    // Remis en congé : les deux morceaux se rejoignent.
+    await fix({ day: day(11), status: 'conge' });
+    expect(await leaves()).toEqual(['absence 03→03', 'conge 09→13']);
+    // Samedi puis lundi : la période se prolonge par-dessus le dimanche (jour de repos).
+    await fix({ day: day(14), status: 'conge' });
+    await fix({ day: day(16), status: 'conge' });
+    expect(await leaves()).toEqual(['absence 03→03', 'conge 09→16']);
+    // Repos un jour de congé : le jour quitte la période.
+    await fix({ day: day(13), status: 'repos' });
+    expect(await leaves()).toEqual(['absence 03→03', 'conge 09→12', 'conge 14→16']);
+    expect((await dayOf(day(13))).presence).toBe('repos');
+
+    // Période supprimée dans l'onglet Congés : les jours marqués ainsi dans la fiche de paie redeviennent normaux.
+    const all = (await a.get('/hr/leaves')).json().leaves as { id: number; employeeId: number; fromDay: string }[];
+    expect((await a.del(`/hr/leaves/${all.find((l) => l.employeeId === id && l.fromDay === day(9))!.id}`)).statusCode).toBe(200);
+    expect(await dayOf(day(11))).toMatchObject({ planned: 'travail', presence: 'a_verifier', mark: null });
+    // Période créée sur un jour marqué Repos : la période l'emporte.
+    await fix({ day: day(18), status: 'repos' });
+    await a.post('/hr/leaves', { employeeId: id, kind: 'conge', fromDay: day(18), toDay: day(18) });
+    expect(await dayOf(day(18))).toMatchObject({ presence: 'conge', mark: null });
+
+    // Pointage ajouté un jour d'absence : présent, l'absence quitte l'onglet Congés.
+    await fix({ day: day(19), status: 'absence' });
+    expect(await leaves()).toContain('absence 19→19');
+    expect((await a.post('/hr/entries', { employeeId: id, ...span(day(19), 8) })).statusCode).toBe(201);
+    expect(await dayOf(day(19))).toMatchObject({ presence: 'travaillee', mark: null });
+    expect(await leaves()).not.toContain('absence 19→19');
+
+    // Arrivée pointée aujourd'hui alors que la journée était marquée absente : présent automatiquement, dès l'arrivée.
+    const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+    expect((await fix({ day: today, status: 'absence' })).statusCode).toBe(200);
+    expect((await dayOf(today, today.slice(0, 7))).presence).toBe('absence');
+    expect((await a.post('/hr/clock', { employeeId: id, action: 'in' })).statusCode).toBe(200);
+    expect(await dayOf(today, today.slice(0, 7))).toMatchObject({ presence: 'travaillee', mark: null, open: true });
+    expect((await a.get('/hr/leaves')).json().leaves.some((l: { employeeId: number; fromDay: string }) => l.employeeId === id && l.fromDay === today)).toBe(false);
+    const log = ((await a.get(`/hr/plan?employeeId=${id}&month=${today.slice(0, 7)}`)).json().corrections as HrCorrection[]).find((c) => c.day === today && c.action === 'qualification_retiree');
+    expect(log).toMatchObject({ before: { status: 'absence' }, reason: 'Arrivée pointée : présent' });
+    await a.post('/hr/clock', { employeeId: id, action: 'out' });
   });
 });

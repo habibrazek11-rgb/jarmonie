@@ -4,7 +4,7 @@ import { can, LEAVE_KINDS, type BoardEmployee, type Employee, type HrAccount, ty
 import { hashPassword, requirePermission, verifyPassword } from './auth.js';
 import { isUniqueViolation, withTransaction, type Pool, type PoolClient } from './db.js';
 import { ApiError } from './errors.js';
-import { getPayrollSettings, logEntryChange, workedSql } from './payroll.js';
+import { getPayrollSettings, logEntryChange, markPresent, workedSql } from './payroll.js';
 
 type Schedule = Awaited<ReturnType<typeof getPayrollSettings>>['schedule'];
 const scheduleOf = async (db: Pool | PoolClient) => (await getPayrollSettings(db)).schedule;
@@ -142,7 +142,10 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
       }
       if (open && !open.stale) throw new ApiError('CONFLICT', `${e.name} a déjà pointé son arrivée.`);
       if (open) await c.query('UPDATE time_entries SET forgotten = true WHERE id = $1', [open.id]);
-      await c.query('INSERT INTO time_entries (employee_id, clock_in, user_id) VALUES ($1, now(), $2)', [e.id, req.user.id]);
+      const { rows: [{ day }] } = await c.query(
+        `INSERT INTO time_entries (employee_id, clock_in, user_id) VALUES ($1, now(), $2) RETURNING to_char((clock_in AT TIME ZONE 'Africa/Tunis')::date, 'YYYY-MM-DD') AS day`,
+        [e.id, req.user.id]);
+      await markPresent(c, req.user, e.id, day, 'Arrivée pointée : présent');
     });
     return { employees: await board() };
   });
@@ -271,6 +274,8 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
             [b.employeeId, b.clockIn, b.clockOut, b.note, userId, id]);
         if (!r) throw new ApiError('NOT_FOUND', 'Pointage introuvable.');
         await logEntryChange(c, user, b.employeeId, before ?? null, r, b.note);
+        const { rows: [{ day }] } = await c.query(`SELECT to_char(($1::timestamptz AT TIME ZONE 'Africa/Tunis')::date, 'YYYY-MM-DD') AS day`, [r.clock_in]);
+        await markPresent(c, user, b.employeeId, day, b.note ?? 'Pointage ajouté : présent');
         return rowToEntry((await c.query(`${entrySelect(await scheduleOf(c))} WHERE t.id = $1`, [r.id])).rows[0]);
       });
     } catch (e) {
@@ -321,6 +326,10 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
       const { rows: [r] } = await c.query(
         'INSERT INTO leaves (employee_id, kind, from_day, to_day, note, user_id) VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING id',
         [b.employeeId, b.kind, b.fromDay, b.toDay, b.note, req.user.id]);
+      // La fiche de paie suit la période : une autre qualification de ces jours (absent, malade, repos…) cède la place.
+      await c.query(
+        `DELETE FROM attendance_days WHERE employee_id = $1 AND day BETWEEN $2::date AND $3::date AND status NOT IN ('travaillee', $4)`,
+        [b.employeeId, b.fromDay, b.toDay, b.kind]);
       return rowToLeave((await c.query(`${LEAVE_SELECT} WHERE l.id = $1`, [r.id])).rows[0]);
     });
     return reply.status(201).send({ leave });
@@ -328,9 +337,13 @@ export function registerHr(app: FastifyInstance, pool: Pool, auth: (req: Fastify
 
   app.delete('/hr/leaves/:id', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'hr.manage');
-    const { rowCount } = await pool.query('DELETE FROM leaves WHERE id = $1', [idParam.parse(req.params).id]);
-    if (!rowCount) throw new ApiError('NOT_FOUND', 'Congé introuvable.');
-    return { ok: true };
+    return withTransaction(pool, async (c) => {
+      const { rows: [l] } = await c.query('DELETE FROM leaves WHERE id = $1 RETURNING employee_id, kind, to_char(from_day, \'YYYY-MM-DD\') AS f, to_char(to_day, \'YYYY-MM-DD\') AS t', [idParam.parse(req.params).id]);
+      if (!l) throw new ApiError('NOT_FOUND', 'Congé introuvable.');
+      // Les jours marqués ainsi depuis la fiche de paie redeviennent des jours normaux.
+      await c.query('DELETE FROM attendance_days WHERE employee_id = $1 AND day BETWEEN $2::date AND $3::date AND status = $4', [l.employee_id, l.f, l.t, l.kind]);
+      return { ok: true };
+    });
   });
 
   // ---------- Récapitulatif du mois ----------

@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { z, ZodError } from 'zod';
-import { CATEGORY_COLORS, can, formatQty, GRANTS, type LoginStart, type User, normalizeGrants, sameMeasure, suggestedThreshold, type CheckoutRequest, type Permission, type ShopSettings } from '@jarmonie/shared';
+import { CATEGORY_COLORS, can, cleanFamily, formatQty, GRANTS, type LoginStart, type User, normalizeGrants, sameMeasure, suggestedThreshold, type CheckoutRequest, type Permission, type ShopSettings } from '@jarmonie/shared';
 import type { Pool, PoolClient } from './db.js';
 import { isUniqueViolation, withTransaction } from './db.js';
 import { ApiError } from './errors.js';
@@ -12,7 +12,7 @@ import {
   authenticate, endUserSessions, hashPassword, openSession, requirePermission, rowToAuthSession, rowToUser, secretKey,
   signToken, verifyPassword, rowToUserSummary, type AuthUser,
 } from './auth.js';
-import { PRODUCT_SELECT, rowToCategory, rowToMovement, rowToProduct } from './mappers.js';
+import { hideCosts, PRODUCT_SELECT, rowToCategory, rowToMovement, rowToProduct } from './mappers.js';
 import { checkout, checkoutSchema, loadSale } from './sales.js';
 import { getSettings, saveSettings, settingsSchema } from './settings.js';
 import { cashReport, listCashSessions, loadCashSession } from './cash.js';
@@ -71,6 +71,12 @@ const productBody = z.object({
   categories: z.array(z.object({ categoryId: z.number().int().positive(), quantity: z.number().int().min(0).max(100_000_000).default(0), unit: unitField, stock: z.number().int().min(0).max(MAX_QTY).optional() }))
     .max(20).refine((l) => new Set(l.map((x) => x.categoryId)).size === l.length, 'Matière première choisie deux fois').optional(),
   price: z.number().int().min(0).max(1_000_000_000),
+  /** Famille (« Miel »…). Absent : inchangée. null ou vide : aucune. */
+  family: z.string().max(60).nullable().optional().transform((v) => (v === undefined ? undefined : cleanFamily(v))),
+  /** Prix d'achat d'un article avant remise. Absent : inchangé. null : non renseigné. */
+  purchasePrice: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  /** Remise fournisseur sur un article, en millimes. Absent : inchangée. */
+  purchaseDiscount: z.number().int().min(0).max(1_000_000_000).optional(),
   trackStock: z.boolean().default(true),
   /** Stock des catégories : prélevé à l'entrée en stock (true) ou à chaque vente (false). Absent : inchangé. */
   drawOnStock: z.boolean().optional(),
@@ -172,7 +178,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const loadStart = async (user: User): Promise<LoginStart> => {
     const rev = currentRev(); // avant la lecture : une modification simultanée sera relue
     const [settings, categories, products, cash] = await Promise.all([
-      getSettings(pool), loadCategories(true), loadProducts(can(user, 'catalog.write')),
+      getSettings(pool), loadCategories(true), loadProducts(can(user, 'catalog.write')).then((l) => l.map((p) => hideCosts(p, can(user, 'catalog.write')))),
       can(user, 'cash.operate') ? loadCashSession(pool, 'open') : undefined,
     ]);
     return { rev, settings, categories, products, cash };
@@ -437,6 +443,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const loadProducts = async (includeInactive: boolean) =>
     (await pool.query(`${PRODUCT_SELECT} ${includeInactive ? '' : 'WHERE p.active'} ${PRODUCT_ORDER}`)).rows.map(rowToProduct);
   const labelOf = (p: { name: string; variant: string | null }) => [p.name, p.variant].filter(Boolean).join(' ');
+  const product = (r: Record<string, unknown>, user: AuthUser) => hideCosts(rowToProduct(r), can(user, 'catalog.write'));
+  /** Famille déjà connue, quelle que soit la casse (« miel » rejoint « Miel ») : une seule orthographe par famille. */
+  const familyOf = async (c: PoolClient, family: string | null) => {
+    if (!family) return null;
+    const { rows: [r] } = await c.query('SELECT family FROM products WHERE lower(family) = lower($1) ORDER BY id LIMIT 1', [family]);
+    return (r?.family as string | undefined) ?? family;
+  };
+  /** Prix d'achat et remise : la remise ne dépasse jamais le prix d'achat. */
+  const purchaseOf = (price: number | null, discount: number) => {
+    if (discount > 0 && (price === null || discount > price)) throw new ApiError('VALIDATION', 'La remise fournisseur dépasse le prix d’achat.');
+    return { price, discount: price === null ? 0 : discount };
+  };
 
   app.get('/products', { onRequest: auth }, async (req) => {
     const q = z.object({
@@ -452,20 +470,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       params.push(`%${q.q.toLowerCase()}%`);
       const i = params.length;
       params.push(q.q);
-      where.push(`(lower(p.name) LIKE $${i} OR lower(coalesce(p.variant,'')) LIKE $${i} OR lower(p.sku) LIKE $${i} OR p.barcode = $${i + 1})`);
+      where.push(`(lower(p.name) LIKE $${i} OR lower(coalesce(p.variant,'')) LIKE $${i} OR lower(coalesce(p.family,'')) LIKE $${i} OR lower(p.sku) LIKE $${i} OR p.barcode = $${i + 1})`);
     }
     const { rows } = await pool.query(
       `${PRODUCT_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ${PRODUCT_ORDER}`,
       params,
     );
-    return { products: rows.map(rowToProduct) };
+    return { products: rows.map((r) => product(r, req.user)) };
   });
 
   app.get('/products/by-barcode/:code', { onRequest: auth }, async (req) => {
     const { code } = z.object({ code: z.string().trim().min(1).max(64) }).parse(req.params);
     const { rows } = await pool.query(`${PRODUCT_SELECT} WHERE p.barcode = $1 LIMIT 1`, [code]);
     if (!rows[0]) throw new ApiError('NOT_FOUND', `Code-barres inconnu : ${code}`);
-    return { product: rowToProduct(rows[0]) };
+    return { product: product(rows[0], req.user) };
   });
 
   app.post('/products', { onRequest: auth }, async (req) => {
@@ -474,34 +492,37 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const links = b.categories ?? (b.categoryId ? [{ categoryId: b.categoryId, quantity: 0 }] : []);
     const unitQuantity = b.unit ? b.unitQuantity ?? 1 : 1;
     const drawOnStock = b.drawOnStock ?? true;
-    const product = await withTransaction(pool, async (c) => {
+    const purchase = purchaseOf(b.purchasePrice ?? null, b.purchaseDiscount ?? 0);
+    const created = await withTransaction(pool, async (c) => {
       const { rows } = await c.query(
-        `INSERT INTO products (sku, barcode, name, variant, category_id, price_millimes, stock, track_stock, low_stock_threshold, active, unit, unit_quantity, draw_on_stock)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        `INSERT INTO products (sku, barcode, name, variant, category_id, price_millimes, stock, track_stock, low_stock_threshold, active, unit, unit_quantity, draw_on_stock,
+           family, purchase_price_millimes, purchase_discount_millimes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
         [b.sku, b.barcode, b.name, b.variant, null, b.price, b.initialStock, b.trackStock, b.lowStockThreshold, b.active,
-          b.unit ?? null, unitQuantity, drawOnStock],
+          b.unit ?? null, unitQuantity, drawOnStock, await familyOf(c, b.family ?? null), purchase.price, purchase.discount],
       );
       const id = rows[0].id;
       await setLinks(c, { id, label: labelOf(b) }, links, null, { items: Math.floor(b.initialStock / unitQuantity), draw: drawOnStock && b.trackStock }, req.user);
       await c.query('UPDATE products SET category_id = $1 WHERE id = $2', [links[0]?.categoryId ?? null, id]);
       if (b.initialStock > 0) {
         await c.query(
-          `INSERT INTO stock_movements (product_id, delta, stock_after, reason, user_id, note, unit) VALUES ($1,$2,$2,'inventaire',$3,'Stock initial',$4)`,
-          [id, b.initialStock, req.user.id, b.unit ?? null],
+          `INSERT INTO stock_movements (product_id, delta, stock_after, reason, user_id, note, unit, unit_cost_millimes) VALUES ($1,$2,$2,'inventaire',$3,'Stock initial',$4,$5)`,
+          [id, b.initialStock, req.user.id, b.unit ?? null, purchase.price === null ? null : purchase.price - purchase.discount],
         );
       }
       if (b.photoUploadId) await attachPhoto(c, 'product', id, b.photoUploadId, req.user.id);
       return (await c.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0];
     }).catch(async (e) => { throw await barcodeConflict(e, b.barcode); });
-    return { product: rowToProduct(product) };
+    return { product: product(created, req.user) };
   });
 
   app.put('/products/:id', { onRequest: auth }, async (req) => {
     requirePermission(req.user, 'catalog.write');
     const { id } = idParam.parse(req.params);
     const b = productBody.parse(req.body);
-    const product = await withTransaction(pool, async (c) => {
-      const { rows: [cur] } = await c.query('SELECT stock, unit, unit_quantity, category_id, track_stock, draw_on_stock FROM products WHERE id = $1 FOR UPDATE', [id]);
+    const updated = await withTransaction(pool, async (c) => {
+      const { rows: [cur] } = await c.query(
+        'SELECT stock, unit, unit_quantity, category_id, track_stock, draw_on_stock, family, purchase_price_millimes, purchase_discount_millimes FROM products WHERE id = $1 FOR UPDATE', [id]);
       if (!cur) throw new ApiError('NOT_FOUND', 'Produit introuvable.');
       // Sans liste de catégories : celles du produit restent, sauf si la principale change.
       const links = b.categories ?? (b.categoryId === cur.category_id ? null : b.categoryId ? [{ categoryId: b.categoryId, quantity: 0 }] : []);
@@ -510,13 +531,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const unitQuantity: number = unit === null ? 1 : b.unitQuantity ?? cur.unit_quantity;
       const stock = await convertStock(c, id, cur, unit, unitQuantity, req.user.id);
       const drawOnStock: boolean = b.drawOnStock ?? cur.draw_on_stock;
+      const family = b.family === undefined ? cur.family : await familyOf(c, b.family);
+      const purchase = purchaseOf(b.purchasePrice === undefined ? cur.purchase_price_millimes : b.purchasePrice,
+        b.purchaseDiscount ?? (b.purchasePrice === undefined ? Number(cur.purchase_discount_millimes) : 0));
       await setLinks(c, { id, label: labelOf(b) }, links,
         { items: Math.floor(cur.stock / cur.unit_quantity), draw: cur.draw_on_stock && cur.track_stock },
         { items: Math.floor(stock / unitQuantity), draw: drawOnStock && b.trackStock }, req.user);
       await c.query(
         `UPDATE products SET sku=$1, barcode=$2, name=$3, variant=$4, category_id=$5, price_millimes=$6, track_stock=$7,
-           low_stock_threshold=$8, active=$9, unit=$11, unit_quantity=$12, stock=$13, draw_on_stock=$14, updated_at=now() WHERE id=$10`,
-        [b.sku, b.barcode, b.name, b.variant, mainCategory, b.price, b.trackStock, b.lowStockThreshold, b.active, id, unit, unitQuantity, stock, drawOnStock],
+           low_stock_threshold=$8, active=$9, unit=$11, unit_quantity=$12, stock=$13, draw_on_stock=$14,
+           family=$15, purchase_price_millimes=$16, purchase_discount_millimes=$17, updated_at=now() WHERE id=$10`,
+        [b.sku, b.barcode, b.name, b.variant, mainCategory, b.price, b.trackStock, b.lowStockThreshold, b.active, id, unit, unitQuantity, stock, drawOnStock,
+          family, purchase.price, purchase.discount],
       );
       // Remplacement : l'ancienne photo n'est mise en file de suppression qu'une fois la nouvelle enregistrée (même transaction).
       if (b.photoUploadId) await attachPhoto(c, 'product', id, b.photoUploadId, req.user.id);
@@ -524,7 +550,25 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return (await c.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0];
     }).catch(async (e) => { throw await barcodeConflict(e, b.barcode); });
     if (b.photoUploadId || b.removePhoto) flushPhotoDeletions();
-    return { product: rowToProduct(product) };
+    return { product: product(updated, req.user) };
+  });
+
+  // Familles : renommer (ou fusionner avec une famille existante) ou retirer une famille de tous ses produits.
+  app.post('/families/rename', { onRequest: auth }, async (req) => {
+    requirePermission(req.user, 'catalog.write');
+    const b = z.object({
+      from: z.string().trim().min(1).max(60),
+      /** null ou vide : les produits n'ont plus de famille. */
+      to: z.string().max(60).nullable().transform((v) => cleanFamily(v)),
+    }).parse(req.body);
+    const count = await withTransaction(pool, async (c) => {
+      // Vers une famille existante sous une autre casse : son orthographe est gardée (fusion).
+      const { rows: [same] } = b.to ? await c.query('SELECT family FROM products WHERE lower(family) = lower($1) AND lower(family) <> lower($2) LIMIT 1', [b.to, b.from]) : { rows: [] };
+      const { rowCount } = await c.query('UPDATE products SET family = $1, updated_at = now() WHERE lower(family) = lower($2)', [same?.family ?? b.to, b.from]);
+      return rowCount ?? 0;
+    });
+    if (!count) throw new ApiError('NOT_FOUND', `Aucun produit dans la famille « ${b.from} ».`);
+    return { updated: count };
   });
 
   app.get('/products/:id/stats', { onRequest: auth }, async (req) => {
@@ -608,7 +652,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
        ${where} ORDER BY m.created_at DESC, m.id DESC LIMIT $1`,
       params,
     );
-    return { movements: rows.map(rowToMovement) };
+    return { movements: rows.map((r) => hideCosts(rowToMovement(r), can(req.user, 'catalog.write'))) };
   });
 
   app.post('/stock/adjustments', { onRequest: auth }, async (req) => {
@@ -622,7 +666,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       note: z.string().trim().max(200).nullish(),
       /** Produit : prélève ou rend aussi le stock des catégories. Absent : oui, sauf pour un ajustement (casse, perte). */
       updateCategories: z.boolean().optional(),
-    }).refine((x) => !x.productId !== !x.categoryId, 'Choisissez un produit ou une matière première').parse(req.body);
+      /** Réapprovisionnement d'un produit : prix d'achat de la livraison (par article), enregistré sur la fiche. */
+      purchase: z.object({
+        price: z.number().int().min(0).max(1_000_000_000),
+        discount: z.number().int().min(0).max(1_000_000_000).default(0),
+        /** Nouveau prix de vente (marge appliquée au nouveau prix d'achat). Absent : inchangé. */
+        salePrice: z.number().int().min(0).max(1_000_000_000).optional(),
+      }).optional(),
+    }).refine((x) => !x.productId !== !x.categoryId, 'Choisissez un produit ou une matière première')
+      .refine((x) => !x.purchase || (x.productId && x.reason === 'reapprovisionnement'), 'Le prix d’achat se saisit avec un réapprovisionnement de produit')
+      .parse(req.body);
+    if (b.purchase) requirePermission(req.user, 'catalog.write');
+    const purchase = b.purchase && purchaseOf(b.purchase.price, b.purchase.discount);
     const next = (current: number, unit: string | null) => {
       const n = b.mode === 'set' ? b.value : current + b.value;
       if (n < 0) throw new ApiError('INSUFFICIENT_STOCK', `Le stock ne peut pas devenir négatif (stock actuel : ${formatQty(current, unit)}).`);
@@ -646,24 +701,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       });
       return { category: rowToCategory(category) };
     }
-    const product = await withTransaction(pool, async (c) => {
-      const { rows } = await c.query('SELECT id, name, variant, stock, unit, unit_quantity, track_stock, draw_on_stock FROM products WHERE id = $1 FOR UPDATE', [b.productId]);
+    const adjusted = await withTransaction(pool, async (c) => {
+      const { rows } = await c.query(
+        'SELECT id, name, variant, stock, unit, unit_quantity, track_stock, draw_on_stock, purchase_price_millimes, purchase_discount_millimes FROM products WHERE id = $1 FOR UPDATE', [b.productId]);
       if (!rows[0]) throw new ApiError('NOT_FOUND', 'Produit introuvable.');
       const current = rows[0].stock as number;
       const stock = next(current, rows[0].unit);
       const delta = stock - current;
       if (delta === 0) throw new ApiError('VALIDATION', 'Aucun changement de stock.');
       await c.query('UPDATE products SET stock = $1, updated_at = now() WHERE id = $2', [stock, b.productId]);
+      if (purchase) {
+        await c.query(
+          'UPDATE products SET purchase_price_millimes = $1, purchase_discount_millimes = $2, price_millimes = coalesce($3, price_millimes) WHERE id = $4',
+          [purchase.price, purchase.discount, b.purchase!.salePrice ?? null, b.productId],
+        );
+      }
+      // Coût d'un article de la livraison : celui saisi, sinon celui de la fiche.
+      const cost = purchase ? purchase.price! - purchase.discount
+        : b.reason === 'reapprovisionnement' && rows[0].purchase_price_millimes !== null ? Number(rows[0].purchase_price_millimes) - Number(rows[0].purchase_discount_millimes) : null;
       await c.query(
-        'INSERT INTO stock_movements (product_id, delta, stock_after, reason, user_id, note, unit) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [b.productId, delta, stock, b.reason, req.user.id, b.note ?? null, rows[0].unit],
+        'INSERT INTO stock_movements (product_id, delta, stock_after, reason, user_id, note, unit, unit_cost_millimes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [b.productId, delta, stock, b.reason, req.user.id, b.note ?? null, rows[0].unit, cost],
       );
       const per = rows[0].unit_quantity as number;
       await drawForItems(c, { id: rows[0].id, label: labelOf(rows[0]), draw: rows[0].draw_on_stock && rows[0].track_stock },
         Math.floor(stock / per) - Math.floor(current / per), b.updateCategories ?? b.reason !== 'ajustement', req.user);
       return (await c.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [b.productId])).rows[0];
     });
-    return { product: rowToProduct(product) };
+    return { product: product(adjusted, req.user) };
   });
 
   // ---------- Ventes ----------

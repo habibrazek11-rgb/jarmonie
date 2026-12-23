@@ -156,14 +156,10 @@ try {
   await win.waitForTimeout(150);
   check('Deuxième scan → quantité 2', (await win.locator('.cart-line .qty input').first().inputValue()) === '2');
 
-  // Recherche + filtre catégorie + ajout tactile
+  // Recherche + ajout tactile (les boutons de filtre de la caisse sont les familles : voir test:local)
   await win.fill('.catalog .search input', 'granola');
   await win.locator('.product', { hasText: '300 g' }).click();
   await win.fill('.catalog .search input', '');
-  await win.locator('.chip', { hasText: 'Confitures' }).click();
-  await win.waitForTimeout(150);
-  check('Filtre matière première « Confitures »', (await win.locator('.product').count()) === 6);
-  await win.locator('.chip', { hasText: 'Tous' }).click();
 
   // Stock insuffisant (stock = 1)
   await win.keyboard.press('F3');
@@ -296,7 +292,7 @@ try {
       <rect x="262" y="120" width="116" height="34" rx="10" fill="#ae8c47"/><text x="320" y="240" font-size="44" text-anchor="middle" fill="#3c461a" font-family="Georgia">${fmt.toUpperCase()}</text></svg>`))[fmt]().toBuffer();
   const { rows: [target] } = await admin.query(`SELECT id, name FROM products WHERE barcode = '84001045'`);
   const openProduct = async (search) => {
-    await win.fill('input[placeholder="Nom, référence ou code-barres"]', search);
+    await win.fill('input[placeholder="Nom, famille, référence ou code-barres"]', search);
     await win.locator('.admin-card-actions .btn', { hasText: 'Modifier' }).first().click();
     await win.waitForSelector('.modal-head h2:has-text("Modifier le produit")');
   };
@@ -336,12 +332,12 @@ try {
   const { rows: [ph2] } = await admin.query(`SELECT image_key, left(image_url, 16) AS u, (SELECT count(*)::int FROM photo_deletions) AS q FROM products WHERE id = $1`, [target.id]);
   check('Photo remplacée : nouvelle photo enregistrée, ancienne supprimée du stockage ensuite',
     ph2.image_key !== ph1.image_key && ph2.u === 'data:image/jpeg;' && ph2.q === 0);
-  await win.fill('input[placeholder="Nom, référence ou code-barres"]', '');
+  await win.fill('input[placeholder="Nom, famille, référence ou code-barres"]', '');
   await win.waitForTimeout(150);
   await win.screenshot({ path: join(shots, '20-produits-photo-1920.png') });
 
   // Profil, puis suppression : définitive si jamais vendu, sinon retrait de la vente
-  const search = 'input[placeholder="Nom, référence ou code-barres"]';
+  const search = 'input[placeholder="Nom, famille, référence ou code-barres"]';
   await win.fill(search, '84001021');
   await win.locator('.admin-card-main').first().click();
   await win.waitForSelector('.profile-list');

@@ -15,11 +15,14 @@ export function rowToProduct(r: Row): Product {
     barcode: r.barcode,
     name: r.name,
     variant: r.variant,
+    family: r.family ?? null,
     categories: r.links,
     categoryId: r.category_id,
     categoryName: r.category_name ?? null,
     categoryColor: r.category_color ?? null,
     price: r.price_millimes,
+    purchasePrice: r.purchase_price_millimes ?? null,
+    purchaseDiscount: r.purchase_discount_millimes ?? 0,
     stock: r.stock,
     unit: r.unit,
     unitQuantity: r.unit_quantity,
@@ -100,8 +103,15 @@ export function rowToMovement(r: Row): StockMovement {
     saleTicket: r.ticket_number ?? null,
     userName: r.user_name ?? null,
     note: r.note,
+    unitCost: r.unit_cost_millimes ?? null,
     createdAt: new Date(r.created_at).toISOString(),
   };
+}
+
+/** Prix d'achat et coûts : visibles seulement des comptes qui gèrent le catalogue. */
+export function hideCosts<T extends Product | StockMovement>(x: T, show: boolean): T {
+  if (show) return x;
+  return 'purchasePrice' in x ? { ...x, purchasePrice: null, purchaseDiscount: 0 } : { ...x, unitCost: null };
 }
 
 export const DEFAULT_SETTINGS: ShopSettings = {

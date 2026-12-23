@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { contentFromVariant, formatAmount, formatQty, itemsIn, sameMeasure, UNITS, type Millimes, type Product } from '@jarmonie/shared';
+import { cleanFamily, contentFromVariant, formatAmount, formatPercent, formatQty, itemsIn, productMargin, sameMeasure, UNITS, type Product } from '@jarmonie/shared';
 import { useSession } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
@@ -7,7 +7,6 @@ import { DownloadButton } from '../components/DownloadButton';
 import { productsReport } from '../lib/exports';
 import { Photo } from '../components/Photo';
 import { Modal } from '../components/Modal';
-import { MoneyInput } from '../components/MoneyInput';
 import { QtyInput, UnitSelect } from '../components/QtyInput';
 import { CategoryPicker, stockEffect, toLink, type PickedCategory } from '../components/CategoryPicker';
 import { StockBadge } from '../components/StockBadge';
@@ -16,6 +15,9 @@ import { Pager } from '../components/Pager';
 import { DeleteProduct, ProductProfile } from '../components/ProductProfile';
 import { PhotoField, type PhotoChange } from '../components/PhotoField';
 import { normalizeScan } from '../lib/useScanner';
+import { normalize } from '../lib/text';
+import { PricingFields, pricingError, type Pricing } from '../components/PricingFields';
+import { FamiliesModal, familiesOf } from '../components/Families';
 
 const PAGE_SIZE = 12; // 3 lignes de 4 produits
 
@@ -25,21 +27,26 @@ export function ProductsScreen() {
   const s = useSession();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('tous');
-  const [modal, setModal] = useState<{ kind: 'edit'; product: Product | null } | { kind: 'profile' | 'delete'; product: Product } | null>(null);
+  const [family, setFamily] = useState<string | null>(null);
+  const [modal, setModal] = useState<{ kind: 'edit'; product: Product | null } | { kind: 'profile' | 'delete'; product: Product } | { kind: 'families' } | null>(null);
   const close = () => setModal(null);
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [q, filter]);
+  useEffect(() => { setPage(1); }, [q, filter, family]);
+  const families = useMemo(() => familiesOf(s.products), [s.products]);
+  // Famille renommée ou retirée : le filtre ne garde pas un nom disparu.
+  useEffect(() => { if (family && !families.some((f) => f.name === family)) setFamily(null); }, [families, family]);
   const toDefine = s.products.filter((p) => p.price <= 0 && p.active).length;
 
   const list = useMemo(() => {
-    const n = q.trim().toLowerCase();
+    const n = normalize(q.trim());
     return s.products.filter((p) => {
       if (filter === 'a-definir' && !(p.price <= 0 && p.active)) return false;
       if (filter === 'inactifs' && p.active) return false;
       if (filter === 'tous' && !p.active) return false;
-      return !n || `${p.name} ${p.variant ?? ''} ${p.sku} ${p.barcode ?? ''}`.toLowerCase().includes(n);
+      if (family && p.family !== family) return false;
+      return !n || normalize(`${p.name} ${p.variant ?? ''} ${p.family ?? ''} ${p.sku} ${p.barcode ?? ''}`).includes(n);
     });
-  }, [s.products, q, filter]);
+  }, [s.products, q, filter, family]);
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const cur = Math.min(page, pages);
 
@@ -52,7 +59,8 @@ export function ProductsScreen() {
           <div className="sub">{s.products.filter((p) => p.active).length} produits actifs · prix en TND</div>
         </div>
         <div className="actions">
-          <DownloadButton build={() => productsReport(list, { tous: 'actifs', 'a-definir': 'prix à définir', inactifs: 'inactifs' }[filter], q)} />
+          <DownloadButton build={() => productsReport(list, [{ tous: 'actifs', 'a-definir': 'prix à définir', inactifs: 'inactifs' }[filter], family && `famille ${family}`].filter(Boolean).join(' · '), q)} />
+          <button className="btn" onClick={() => setModal({ kind: 'families' })}><Icon name="tag" size={18} />Familles</button>
           <button className="btn btn-primary" onClick={() => setModal({ kind: 'edit', product: null })}><Icon name="plus" size={18} />Nouveau produit</button>
         </div>
       </div>
@@ -67,8 +75,14 @@ export function ProductsScreen() {
         <div className="toolbar">
           <div className="search" style={{ flex: 1, maxWidth: 420 }}>
             <Icon name="search" className="lead" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, référence ou code-barres" aria-label="Filtrer les produits" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, famille, référence ou code-barres" aria-label="Filtrer les produits" />
           </div>
+          {families.length > 0 && (
+            <select className="select" style={{ width: 'auto', minWidth: 180 }} value={family ?? ''} onChange={(e) => setFamily(e.target.value || null)} aria-label="Famille">
+              <option value="">Toutes les familles</option>
+              {families.map((f) => <option key={f.name} value={f.name}>{f.name} ({f.count})</option>)}
+            </select>
+          )}
           <div className="seg" role="group" aria-label="Filtre">
             <button aria-pressed={filter === 'tous'} onClick={() => setFilter('tous')}>Actifs</button>
             <button aria-pressed={filter === 'a-definir'} onClick={() => setFilter('a-definir')}>Prix à définir</button>
@@ -84,6 +98,7 @@ export function ProductsScreen() {
                   {!p.active && <span className="badge neutral admin-flag">Inactif</span>}
                 </div>
                 <div className="admin-card-body">
+                  {p.family && <span className="family-tag"><Icon name="tag" size={12} />{p.family}</span>}
                   <span className="cell-title">{p.name}</span>
                   <span className="cell-sub">{[p.variant, p.sku].filter(Boolean).join(' · ')}</span>
                   <span className="cell-sub admin-meta">
@@ -91,7 +106,7 @@ export function ProductsScreen() {
                     {p.barcode && <><Icon name="barcode" size={13} /><span className="num">{p.barcode}</span></>}
                   </span>
                   <div className="product-foot">
-                    {p.price > 0 ? <span className="product-price money">{formatAmount(p.price)}</span>
+                    {p.price > 0 ? <span className="product-price money">{formatAmount(p.price)}<MarginHint p={p} /></span>
                       : <span className="badge low"><Icon name="tag" size={12} />Prix à définir</span>}
                     <StockBadge p={p} />
                   </div>
@@ -114,8 +129,16 @@ export function ProductsScreen() {
           onEdit={() => setModal({ kind: 'edit', product: modal.product })} onDelete={() => setModal({ kind: 'delete', product: modal.product })} />
       )}
       {modal?.kind === 'delete' && <DeleteProduct product={modal.product} onClose={close} onDone={close} />}
+      {modal?.kind === 'families' && <FamiliesModal onClose={close} />}
     </div>
   );
+}
+
+/** Marge du produit sous son prix, quand son prix d'achat est connu. */
+function MarginHint({ p }: { p: Product }) {
+  const m = productMargin(p);
+  if (!m || m.margin === null) return null;
+  return <small className={`margin-hint num${m.profit < 0 ? ' text-danger' : ''}`} title={`Prix d’achat net ${formatAmount(m.net)} TND · bénéfice ${formatAmount(m.profit)} TND`}>marge {formatPercent(m.margin)} %</small>;
 }
 
 function ProductForm({ product, onClose, onDelete }: { product: Product | null; onClose: () => void; onDelete: () => void }) {
@@ -127,7 +150,7 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
     name: product?.name ?? '',
     variant: product?.variant ?? '',
     categories: (product?.categories ?? []).map(({ categoryId, quantity }) => ({ categoryId, quantity })) as PickedCategory[],
-    price: (product?.price ?? null) as Millimes | null,
+    family: product?.family ?? '',
     trackStock: product?.trackStock ?? true,
     drawOnStock: product?.drawOnStock ?? true,
     unit: product?.unit ?? null as string | null,
@@ -155,6 +178,9 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
   // Articles en stock : ceux saisis à la création, ceux du produit ensuite (un changement d'unité garde leur nombre).
   const items = !product ? (perItem ? Math.floor((f.initialStock ?? 0) / perItem) : 0)
     : sameMeasure(product.unit, f.unit) && perItem ? Math.floor(product.stock / perItem) : itemsIn(product);
+  const [pricing, setPricing] = useState<Pricing>({ purchasePrice: product?.purchasePrice ?? null, purchaseDiscount: product?.purchaseDiscount ?? 0, price: product?.price ?? null });
+  const [discountOk, setDiscountOk] = useState(true);
+  const families = useMemo(() => familiesOf(s.products), [s.products]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [photo, setPhoto] = useState<PhotoChange>({ kind: 'keep' });
@@ -181,7 +207,9 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
   const save = async () => {
     setError('');
     if (!f.name.trim() || !f.sku.trim()) return setError('Le nom et la référence sont obligatoires.');
-    if (f.price == null) return setError('Prix invalide (exemple : 12,500).');
+    if (pricing.price == null) return setError('Prix de vente invalide (exemple : 12,500).');
+    const priceProblem = pricingError(pricing, discountOk);
+    if (priceProblem) return setError(priceProblem);
     if (f.unit === '') return setError('Écrivez le nom de l’unité (sachet, portion…).');
     if (!perItem) return setError(`Indiquez la quantité consommée par article vendu, en ${f.unit}.`);
     if (f.trackStock && (lowStock === null || f.initialStock === null)) return setError('Seuil ou stock initial invalide.');
@@ -209,7 +237,8 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
     setBusy(true);
     const body = {
       sku: f.sku.trim(), barcode: barcode || null, name: f.name.trim(), variant: f.variant.trim() || null,
-      categories: links, price: f.price, trackStock: f.trackStock, drawOnStock: f.drawOnStock,
+      categories: links, price: pricing.price, family: cleanFamily(f.family),
+      purchasePrice: pricing.purchasePrice, purchaseDiscount: pricing.purchasePrice === null ? 0 : pricing.purchaseDiscount, trackStock: f.trackStock, drawOnStock: f.drawOnStock,
       lowStockThreshold: lowStock ?? 0, unit: f.unit?.trim() || null, unitQuantity: perItem, active: f.active,
       ...(photo.kind === 'new' ? { photoUploadId: photo.uploadId } : photo.kind === 'remove' ? { removePhoto: true } : {}),
     };
@@ -269,8 +298,12 @@ function ProductForm({ product, onClose, onDelete }: { product: Product | null; 
               : scanned ? <span className="field-ok"><Icon name="check" size={14} />Code lu</span>
               : waitingScan ? <span className="field-hint">En attente du lecteur…</span> : null}
           </div>
-          <label className="field"><span>Prix de vente (TND) *</span><MoneyInput value={f.price} onChange={(v) => set('price', v)} aria-label="Prix en TND" /></label>
+          <label className="field"><span>Famille</span>
+            <input className="input" value={f.family} onChange={(e) => set('family', e.target.value)} list="product-families" maxLength={60} placeholder="Miel, Épices…" />
+            <datalist id="product-families">{families.map((x) => <option key={x.name} value={x.name} />)}</datalist>
+          </label>
         </div>
+        <PricingFields value={pricing} onChange={setPricing} onDiscountValid={setDiscountOk} />
         {f.trackStock && <div className="grid-2">
           {!product && <label className="field"><span>Quantité en stock (articles)</span><QtyInput value={f.initialStock} unit={f.unit} onChange={(v) => set('initialStock', v)} aria-label="Stock initial" /></label>}
           <label className="field"><span>Alerte stock bas à partir de</span><QtyInput value={lowStock} unit={f.unit} onChange={setThreshold} aria-label="Seuil de stock bas" /></label>

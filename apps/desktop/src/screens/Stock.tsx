@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { categoryLevel, formatQty, itemsIn, stockLevel, type StockMovement } from '@jarmonie/shared';
+import { categoryLevel, formatAmount, formatQty, itemsIn, stockLevel, type StockMovement } from '@jarmonie/shared';
 import { useSession } from '../session';
 import { useToast } from '../components/Toasts';
 import { Icon } from '../components/Icon';
@@ -15,6 +15,7 @@ import { Pager } from '../components/Pager';
 import { RefreshButton } from '../components/RefreshButton';
 import { Thumb } from '../components/Photo';
 import { StockProfile } from '../components/StockProfile';
+import { familiesOf } from '../components/Families';
 
 type Filter = 'tous' | 'bas' | 'rupture';
 const PAGE_SIZE = 10;
@@ -28,6 +29,9 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
   const [view, setView] = useState<'produits' | 'categories'>(focus && 'category' in focus ? 'categories' : 'produits');
   const byCategory = view === 'categories';
   const [filter, setFilter] = useState<Filter>('tous');
+  const [family, setFamily] = useState<string | null>(null);
+  const families = useMemo(() => familiesOf(s.products, true), [s.products]);
+  useEffect(() => { if (family && !families.some((f) => f.name === family)) setFamily(null); }, [families, family]);
   const [selectedId, setSelectedId] = useState<number | null>(!focus ? null : 'product' in focus ? focus.product.id : focus.category.id);
   const selected = byCategory ? null : s.products.find((p) => p.id === selectedId) ?? null; // toujours à jour après un mouvement
   const selectedCat = byCategory ? s.categories.find((c) => c.id === selectedId) ?? null : null;
@@ -36,7 +40,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
   const [moves, setMoves] = useState<StockMovement[] | null>(null);
   const canWrite = s.can('stock.write');
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [q, filter]);
+  useEffect(() => { setPage(1); }, [q, filter, family]);
 
   const levels = byCategory ? s.categories.filter((c) => c.stock !== null).map(categoryLevel)
     : s.products.filter((p) => p.active && p.trackStock).map((p) => stockLevel(p));
@@ -49,9 +53,10 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
     return s.products.filter((p) => p.active).filter((p) => {
       if (filter === 'bas' && !(p.trackStock && stockLevel(p) === 'bas')) return false;
       if (filter === 'rupture' && !(p.trackStock && stockLevel(p) === 'rupture')) return false;
-      return !n || normalize(`${p.name} ${p.variant ?? ''} ${p.sku} ${p.barcode ?? ''}`).includes(n);
+      if (family && p.family !== family) return false;
+      return !n || normalize(`${p.name} ${p.variant ?? ''} ${p.family ?? ''} ${p.sku} ${p.barcode ?? ''}`).includes(n);
     });
-  }, [s.products, q, filter]);
+  }, [s.products, q, filter, family]);
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const cur = Math.min(page, pages);
 
@@ -89,7 +94,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
           <DownloadButton build={() => stockReport({
             products: byCategory ? null : list, categories: byCategory ? catList : null, movesOf,
             only: selected ? [selected.name, selected.variant].filter(Boolean).join(' ') : selectedCat?.name ?? null,
-            filterLabel: { tous: null, bas: 'stock bas', rupture: 'rupture' }[filter], q,
+            filterLabel: [{ tous: null, bas: 'stock bas', rupture: 'rupture' }[filter], !byCategory && family ? `famille ${family}` : null].filter(Boolean).join(' · ') || null, q,
           })} />
           <RefreshButton onRefresh={refresh} done="Stocks à jour." />
         </div>
@@ -115,6 +120,12 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
               <Icon name="search" className="lead" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={byCategory ? 'Rechercher une matière première' : 'Rechercher'} aria-label="Filtrer" />
             </div>
+            {!byCategory && families.length > 0 && (
+              <select className="select" style={{ width: 'auto', minWidth: 170 }} value={family ?? ''} onChange={(e) => setFamily(e.target.value || null)} aria-label="Famille">
+                <option value="">Toutes les familles</option>
+                {families.map((f) => <option key={f.name} value={f.name}>{f.name} ({f.count})</option>)}
+              </select>
+            )}
             <div className="seg" role="group" aria-label="Filtre de stock">
               <button aria-pressed={filter === 'tous'} onClick={() => setFilter('tous')}>Tous</button>
               <button aria-pressed={filter === 'bas'} onClick={() => setFilter('bas')}><Icon name="alert" size={14} />Stock bas</button>
@@ -174,7 +185,7 @@ export function StockScreen({ focus }: { focus?: StockFocus }) {
                   <span className={`badge ${m.delta > 0 ? 'ok' : 'neutral'} num`}>{m.delta > 0 ? '+' : '−'}{formatQty(Math.abs(m.delta), m.unit)}</span>
                 </div>
                 <div className="cell-sub">
-                  {time(m.createdAt)} · {!movesOf && `${moveLabel(m)} · `}{m.saleTicket ?? m.userName ?? ''}{m.note ? ` · ${m.note}` : ''}
+                  {time(m.createdAt)} · {!movesOf && `${moveLabel(m)} · `}{m.saleTicket ?? m.userName ?? ''}{m.unitCost !== null ? ` · achat ${formatAmount(m.unitCost)} TND/article` : ''}{m.note ? ` · ${m.note}` : ''}
                 </div>
               </div>
             ))}

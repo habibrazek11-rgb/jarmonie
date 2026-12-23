@@ -23,14 +23,15 @@ const at = (d: string, from: string, to: string): PayEntry =>
   ({ id: nextId++, day: d, clockIn: `${d}T${from}:00+01:00`, clockOut: `${d}T${to}:00+01:00`, minutes: 0, forgotten: false, corrected: false, note: null });
 const sixDays = (hours: number[]) => hours.map((h, i) => work(day(i), h));
 
-function pay(o: { period?: string; entries: PayEntry[]; leaves?: PayLeave[]; marks?: DayMark[]; ops?: PayOperation[]; settings?: Partial<PayrollSettings>; payType?: 'heure' | 'mois'; rate?: number | null }) {
+/** startDay : premier jour d'emploi. Par défaut très loin : les jours sans pointage ne sont pas retirés (tests centrés sur une semaine). */
+function pay(o: { period?: string; entries: PayEntry[]; leaves?: PayLeave[]; marks?: DayMark[]; ops?: PayOperation[]; settings?: Partial<PayrollSettings>; payType?: 'heure' | 'mois'; rate?: number | null; startDay?: string | null }) {
   const settings = { ...DEFAULT_PAYROLL, ...o.settings };
   const period = o.period ?? PERIOD;
   const weeks = buildPlan({ settings, period, today: '2099-01-01', entries: o.entries, leaves: o.leaves ?? [], marks: o.marks ?? [] });
   return {
     weeks,
     s: summarizePay({
-      settings, period, weeks, operations: o.ops ?? [],
+      settings, period, weeks, operations: o.ops ?? [], startDay: o.startDay === undefined ? '2099-01-01' : o.startDay,
       employee: { id: 1, name: 'Sami', position: null, payType: o.payType ?? 'mois', payRate: o.rate === undefined ? SALARY : o.rate },
     }),
   };
@@ -119,7 +120,8 @@ describe('heures et majorations', () => {
   });
 
   it('heures supplémentaires classées à la minute, dans l’ordre des arrivées', () => {
-    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8, 8]), work(day(6), 0, 37)], settings: { overtimeCoef: 1250 } });
+    // Samedi soir (jour de travail) : 37 min au-delà des 48 h. Le dimanche serait un jour de repos (voir plus bas).
+    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8, 8]), at(day(5), '18:00', '18:37')], settings: { overtimeCoef: 1250 } });
     expect(s.minutes.overtime).toBe(37);
     // 37 min × 37 500 / 60 × 1,25 = 28 906,25 → 28 906
     expect(line(s, 'hs')!.amount).toBe(28_906);
@@ -177,7 +179,7 @@ describe('heures et majorations', () => {
     expect(dec.minutes).toMatchObject({ worked: 40 * 60, overtime: 240 });
   });
 
-  it('journée sans pointage : à vérifier ; qualifiée absence par l’administrateur, retenue laissée en attente', () => {
+  it('journée sans pointage : à vérifier ; qualifiée absence par l’administrateur, une journée retirée', () => {
     const entries = sixDays([8, 8, 8, 8, 8]);
     const before = pay({ entries }).s;
     expect(before.unverifiedDays).toBeGreaterThanOrEqual(1);
@@ -187,8 +189,10 @@ describe('heures et majorations', () => {
     expect(weeks.find((w) => w.monday === MON)!.days[5]).toMatchObject({ planned: 'travail', presence: 'absence' });
     expect(s.unverifiedDays).toBe(before.unverifiedDays - 1);
     expect(s.absenceDays).toBe(1);
-    expect(s.pending.join(' ')).toContain('rien n’est retiré du salaire');
-    expect(s.balance).toBe(SALARY);
+    // Une journée = 1 200 ÷ 4 semaines ÷ 6 jours = 50,000 TND.
+    expect(s.deduction).toMatchObject({ dayValue: 50_000, absence: 1, unverified: 0, amount: 50_000 });
+    expect(s.pending.join(' ')).toContain('1 jour d’absence retiré du salaire : − 50,000 TND');
+    expect(s.balance).toBe(SALARY - 50_000);
   });
 
   it('pointage oublié : heures non comptées, à corriger', () => {
@@ -247,5 +251,93 @@ describe('cas particuliers', () => {
     expect(s.balance).toBeNull();
     expect(s.minutes.overtime).toBe(120);
     expect(s.pending[0]).toContain('pas encore saisi');
+  });
+});
+
+describe('jour de repos travaillé et maladie', () => {
+  const SUN = day(6);
+  it('dimanche travaillé dans les 48 h : seule la majoration × 1,5 est ajoutée', () => {
+    // Lundi → vendredi 8 h, samedi non travaillé, dimanche 8 h : 48 h, pas d'heures supplémentaires.
+    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8]), work(SUN, 8)] });
+    expect(s.minutes.overtime).toBe(0);
+    expect(s.minutes.rest).toBe(480);
+    expect(line(s, 'repos')).toMatchObject({ minutes: 480, coef: 1500, covered: true, amount: 150_000 }); // 8 h × 37,500 × 0,5
+  });
+
+  it('dimanche au-delà des 48 h : une seule majoration, la plus élevée', () => {
+    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8, 8]), work(SUN, 8)], settings: { overtimeCoef: 1250 } });
+    expect(line(s, 'hs')).toBeUndefined();
+    expect(line(s, 'repos')).toBeUndefined();
+    expect(line(s, 'repos_hs')).toMatchObject({ minutes: 480, coef: 1500, covered: false, amount: 450_000, provisional: false }); // 8 h × 37,500 × 1,5
+  });
+
+  it('dimanche au-delà des 48 h sans prix des heures supplémentaires : × 1,5 provisoire', () => {
+    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8, 8]), work(SUN, 8)] });
+    expect(line(s, 'repos_hs')).toMatchObject({ coef: 1500, amount: 450_000, provisional: true });
+    expect(s.pending.some((p) => p.includes('jour de repos'))).toBe(true);
+  });
+
+  it('coefficient du jour de repos réglable', () => {
+    const { s } = pay({ entries: [...sixDays([8, 8, 8, 8, 8]), work(SUN, 8)], settings: { restCoef: 2000 } });
+    expect(line(s, 'repos')).toMatchObject({ coef: 2000, amount: 300_000 });
+  });
+
+  it('jour marqué « Maladie » : affiché et compté, rien retiré', () => {
+    const mark: DayMark = { day: day(2), status: 'maladie', reason: 'Certificat médical', userName: 'Admin', updatedAt: '2026-11-04T10:00:00Z' };
+    const { s, weeks } = pay({ entries: sixDays([8, 8]), marks: [mark] });
+    expect(weeks.flatMap((w) => w.days).find((d) => d.day === day(2))!.presence).toBe('maladie');
+    expect(s.sickDays).toBe(1);
+    expect(s.balance).toBe(SALARY);
+  });
+});
+
+describe('jours non travaillés retirés du salaire', () => {
+  // Novembre 2026 entier, du lundi 2 au lundi 30 : 25 jours de travail (lundi → samedi).
+  const month = (skip: number[]) => [2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 30]
+    .filter((d) => !skip.includes(d)).map((d) => work(`2026-11-${String(d).padStart(2, '0')}`, 8));
+  const mark = (d: number, status: DayMark['status']): DayMark => ({ day: `2026-11-${String(d).padStart(2, '0')}`, status, reason: 'x', userName: 'Admin', updatedAt: '2026-11-30T10:00:00Z' });
+
+  it('mois complet sans manque : salaire entier', () => {
+    const { s } = pay({ entries: month([]), startDay: null });
+    expect(s.deduction.amount).toBe(0);
+    expect(s.balance).toBe(SALARY);
+  });
+
+  it('jour de travail sans pointage : retiré automatiquement ; marqué présent : rendu', () => {
+    const { s } = pay({ entries: month([17]), startDay: null });
+    expect(s.deduction).toMatchObject({ unverified: 1, amount: 50_000 });
+    expect(s.balance).toBe(SALARY - 50_000);
+    expect(s.pending.join(' ')).toContain('1 jour sans pointage retiré du salaire : − 50,000 TND');
+    const fixed = pay({ entries: [...month([17]), work('2026-11-17', 8)], startDay: null }).s;
+    expect(fixed.balance).toBe(SALARY);
+  });
+
+  it('congé, repos et maladie ne retirent rien ; absence oui', () => {
+    const leaves: PayLeave[] = [{ kind: 'conge', fromDay: '2026-11-23', toDay: '2026-11-24' }];
+    const { s } = pay({ entries: month([20, 21, 23, 24]), leaves, marks: [mark(20, 'maladie'), mark(21, 'absence')], startDay: null });
+    expect(s.deduction).toMatchObject({ absence: 1, sick: 0, unverified: 0, amount: 50_000 });
+    expect(s.balance).toBe(SALARY - 50_000);
+  });
+
+  it('maladie retirée si le réglage le demande', () => {
+    const { s } = pay({ entries: month([20]), marks: [mark(20, 'maladie')], settings: { deductSick: true }, startDay: null });
+    expect(s.deduction).toMatchObject({ sick: 1, amount: 50_000 });
+  });
+
+  it('« Absent » un dimanche ne retire rien', () => {
+    const { s } = pay({ entries: month([]), marks: [mark(8, 'absence')], startDay: null });
+    expect(s.deduction.amount).toBe(0);
+  });
+
+  it('avant l’embauche, les jours sans pointage ne sont pas retirés', () => {
+    // Embauché le lundi 16 : rien pointé avant.
+    const { s } = pay({ entries: month([2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14]), startDay: '2026-11-16' });
+    expect(s.deduction.amount).toBe(0);
+  });
+
+  it('jamais plus que le salaire ; à l’heure, rien à retirer', () => {
+    expect(pay({ entries: [], startDay: null }).s.deduction.amount).toBe(SALARY);
+    expect(pay({ entries: [], startDay: null }).s.balance).toBe(0);
+    expect(pay({ entries: month([17]), startDay: null, payType: 'heure', rate: 5_000 }).s.deduction.amount).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  buildPlan, DAY_STATUSES, DEFAULT_PAYROLL, DEFAULT_SCHEDULE, SALARY_METHODS, scheduleMinutes, PAY_KINDS, planRange, summarizePay,
+  addDays, buildPlan, DAY_STATUSES, weekday, type LeaveKind, DEFAULT_PAYROLL, DEFAULT_SCHEDULE, SALARY_METHODS, scheduleMinutes, PAY_KINDS, planRange, summarizePay,
   type DayMark, type HrCorrection, type SalaryPayment, type PayEntry, type PayLeave, type PayOperation, type PayrollSettings, type PaySummary,
 } from '@jarmonie/shared';
 import type { AuthUser } from './auth.js';
@@ -17,6 +17,9 @@ const STALE = `interval '16 hours'`;
 const TZ = 'Africa/Tunis';
 /** Jour civil à Tunis (UTC+1 toute l'année). */
 const tunisDay = (iso: string | number) => new Date(new Date(iso).getTime() + 3600_000).toISOString().slice(0, 10);
+/** Colonne date (AAAA-MM-JJ) : le pilote la rend en Date à minuit local, ou en texte. */
+const isoDay = (v: Date | string) => (typeof v === 'string' ? v.slice(0, 10)
+  : `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`);
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 // ---------- Historique des corrections ----------
@@ -39,6 +42,86 @@ export async function logEntryChange(c: PoolClient, user: AuthUser, employeeId: 
   await logCorrection(c, user, { employeeId, day: tunisDay(ref.clock_in), action, before: entrySnapshot(before), after: entrySnapshot(after), reason });
 }
 
+// ---------- Journées et onglet Congés ----------
+const LEAVE_ROW = `SELECT id, kind, note, user_id, to_char(from_day, 'YYYY-MM-DD') AS f, to_char(to_day, 'YYYY-MM-DD') AS t FROM leaves`;
+const isLeaveKind = (s: string | null): s is LeaveKind => s === 'conge' || s === 'maladie' || s === 'absence';
+
+/** Retire un jour d'une période : raccourcie, supprimée si elle ne durait qu'un jour, ou coupée en deux. */
+async function cutLeave(c: PoolClient, l: Row, day: string) {
+  if (l.f === day && l.t === day) await c.query('DELETE FROM leaves WHERE id = $1', [l.id]);
+  else if (l.f === day) await c.query('UPDATE leaves SET from_day = $2::date WHERE id = $1', [l.id, addDays(day, 1)]);
+  else if (l.t === day) await c.query('UPDATE leaves SET to_day = $2::date WHERE id = $1', [l.id, addDays(day, -1)]);
+  else {
+    await c.query('UPDATE leaves SET to_day = $2::date WHERE id = $1', [l.id, addDays(day, -1)]);
+    await c.query(
+      `INSERT INTO leaves (employee_id, kind, from_day, to_day, note, user_id, created_at)
+       SELECT employee_id, kind, $2::date, $3::date, note, user_id, created_at FROM leaves WHERE id = $1`, [l.id, addDays(day, 1), l.t]);
+  }
+}
+
+/** Jour travaillé suivant (dir = 1) ou précédent (dir = -1). */
+const nextWorkDay = (day: string, dir: 1 | -1, workDays: number[]) => {
+  for (let k = 1; k <= 7; k++) { const d = addDays(day, dir * k); if (workDays.includes(weekday(d))) return d; }
+  return addDays(day, dir);
+};
+
+/**
+ * Tient l'onglet Congés à jour quand une journée est modifiée depuis la fiche de paie (jours travaillés seulement).
+ * Le jour quitte les périodes d'un autre type (sauf celles de `keep`) puis, pour Absent, Congé ou Malade, rejoint une période de ce type :
+ * celle qui le touche est prolongée (les jours de repos entre les deux ne comptent pas), sinon une période d'un jour est créée.
+ * Rend les types retirés de ce jour et si le jour a rejoint une période.
+ */
+export async function syncLeaveDay(c: PoolClient, o: {
+  employeeId: number; day: string; kind: LeaveKind | null; keep?: LeaveKind[]; note: string | null; userId: number; workDays: number[];
+}): Promise<{ removed: LeaveKind[]; added: boolean }> {
+  const removed: LeaveKind[] = [];
+  if (!o.workDays.includes(weekday(o.day))) return { removed, added: false };
+  const { rows } = await c.query(`${LEAVE_ROW} WHERE employee_id = $1 AND $2::date BETWEEN from_day AND to_day ORDER BY from_day FOR UPDATE`, [o.employeeId, o.day]);
+  for (const l of rows) {
+    if (l.kind === o.kind || o.keep?.includes(l.kind)) continue;
+    await cutLeave(c, l, o.day);
+    removed.push(l.kind);
+  }
+  if (!o.kind || rows.some((l) => l.kind === o.kind)) return { removed, added: false };
+
+  const prev = nextWorkDay(o.day, -1, o.workDays), next = nextWorkDay(o.day, 1, o.workDays);
+  const { rows: near } = await c.query(
+    `${LEAVE_ROW} WHERE employee_id = $1 AND kind = $2 AND ((to_day >= $3::date AND to_day < $4::date) OR (from_day > $4::date AND from_day <= $5::date))
+     ORDER BY from_day FOR UPDATE`, [o.employeeId, o.kind, prev, o.day, next]);
+  let before = near.find((l) => l.t < o.day), after = near.find((l) => l.f > o.day);
+  // Prolonger ne doit jamais recouvrir une autre période (un jour de repos dans un autre congé, par exemple).
+  const lo = before ? addDays(before.t, 1) : o.day, hi = after ? addDays(after.f, -1) : o.day;
+  const { rows: [clash] } = await c.query(
+    'SELECT 1 FROM leaves WHERE employee_id = $1 AND from_day <= $3::date AND to_day >= $2::date AND NOT (id = ANY($4::int[])) LIMIT 1',
+    [o.employeeId, lo, hi, near.map((l) => l.id)]);
+  if (clash) before = after = undefined;
+  if (before && after) {
+    await c.query('UPDATE leaves SET to_day = $2::date WHERE id = $1', [before.id, after.t]);
+    await c.query('DELETE FROM leaves WHERE id = $1', [after.id]);
+  } else if (before) await c.query('UPDATE leaves SET to_day = $2::date WHERE id = $1', [before.id, o.day]);
+  else if (after) await c.query('UPDATE leaves SET from_day = $2::date WHERE id = $1', [after.id, o.day]);
+  else {
+    await c.query('INSERT INTO leaves (employee_id, kind, from_day, to_day, note, user_id) VALUES ($1, $2, $3::date, $3::date, $4, $5)',
+      [o.employeeId, o.kind, o.day, o.note, o.userId]);
+  }
+  return { removed, added: true };
+}
+
+/**
+ * Un pointage prouve la présence : la journée n'est plus Absent, Malade ou Repos, et elle quitte les absences et maladies de l'onglet Congés.
+ * Un congé reste un congé (les heures y sont payées avec la majoration des congés).
+ */
+export async function markPresent(c: PoolClient, user: AuthUser, employeeId: number, day: string, reason: string) {
+  const { rows: [mark] } = await c.query(
+    `DELETE FROM attendance_days WHERE employee_id = $1 AND day = $2::date AND status NOT IN ('travaillee', 'conge') RETURNING status`, [employeeId, day]);
+  const { workDays } = await getPayrollSettings(c);
+  const { removed } = await syncLeaveDay(c, { employeeId, day, kind: null, keep: ['conge'], note: null, userId: user.id, workDays });
+  const before = mark?.status ?? removed[0];
+  if (before) {
+    await logCorrection(c, user, { employeeId, day, action: 'qualification_retiree', before: { status: before }, after: null, reason });
+  }
+}
+
 // ---------- Paramètres de paie ----------
 const coef = z.number().int().min(1000, 'Coefficient : au moins × 1').max(5000, 'Coefficient : au plus × 5');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure attendue : HH:MM');
@@ -52,6 +135,9 @@ const settingsSchema = z.object({
   workDays: z.array(z.number().int().min(1).max(7)).min(1, 'Choisissez au moins un jour travaillé').max(7)
     .transform((d) => [...new Set(d)].sort()),
   leaveCoef: coef,
+  /** Absent (poste pas encore à jour) : × 1,5. */
+  restCoef: coef.default(DEFAULT_PAYROLL.restCoef),
+  deductSick: z.boolean().default(false),
   overtimeCoef: coef.nullable(),
 }).transform((v, ctx) => {
   const { start, breakStart, breakEnd, end } = v.schedule;
@@ -184,6 +270,8 @@ export function registerPayroll(app: FastifyInstance, pool: Pool, auth: (req: Fa
         settings, period: month, operations,
         employee: { id: e.id, name: e.name, position: e.position, payType: e.pay_type, payRate: e.pay_rate_millimes === null ? null : Number(e.pay_rate_millimes) },
         weeks: buildPlan({ settings, period: month, today: today(), ...inputs(e.id) }),
+        // Un jour sans pointage n'est retiré qu'à partir de l'embauche (sinon de la création de la fiche).
+        startDay: e.hired_on ? isoDay(e.hired_on) : tunisDay(new Date(e.created_at).getTime()),
       }),
       paid: paid.rows.filter((r) => r.employee_id === e.id).map(rowToSalary)[0] ?? null,
     }));
@@ -441,6 +529,13 @@ export function registerPayroll(app: FastifyInstance, pool: Pool, auth: (req: Fa
           });
           changes++;
         }
+        // Onglet Congés tenu à jour : Absent, Congé ou Malade y figurent ; Présent ou Repos en retire le jour (un congé travaillé reste un congé).
+        const { workDays } = await getPayrollSettings(c);
+        const sync = await syncLeaveDay(c, {
+          employeeId: e.id, day: b.day, kind: isLeaveKind(b.status) ? b.status : null,
+          keep: b.status === null || b.status === 'travaillee' ? ['conge'] : [], note: b.reason, userId: req.user.id, workDays,
+        });
+        if (sync.removed.length || sync.added) changes++;
         if (!changes) throw new ApiError('VALIDATION', 'Aucune modification à enregistrer.');
       });
     } catch (err) {

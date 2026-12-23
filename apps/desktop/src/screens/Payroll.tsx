@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CORRECTION_LABELS, formatAmount, formatCoef, formatMinutes, PAY_KIND_LABELS, parseCoef, SALARY_METHOD_LABELS, SALARY_METHODS, scheduleMinutes, WEEKDAY_LABELS,
-  type DayStatus, type Employee, type HrCorrection, type Millimes, type PayKind, type PayOperation, type PayrollSettings, type PaySummary, type PlanDay,
+  type DayStatus, type Employee, type HrCorrection, type Millimes, type PayKind, type PayLine, type PayOperation, type PayrollSettings, type PaySummary, type PlanDay,
   type PlanWeek, type PresenceStatus, type SalaryMethod, type SalaryPayment, type WorkSchedule,
 } from '@jarmonie/shared';
 import { useSession } from '../session';
@@ -26,7 +26,7 @@ const PRESENCE: Record<PresenceStatus, { label: string; tone: string }> = {
   repos: { label: 'Repos', tone: 'neutral' }, maladie: { label: 'Malade', tone: 'low' }, a_verifier: { label: 'Pas de pointage', tone: 'low' },
   a_venir: { label: 'À venir', tone: 'neutral' },
 };
-const DAY_LABEL: Record<DayStatus, string> = { travaillee: 'Présent', absence: 'Absent', conge: 'Congé', repos: 'Repos' };
+const DAY_LABEL: Record<DayStatus, string> = { travaillee: 'Présent', absence: 'Absent', conge: 'Congé', maladie: 'Malade', repos: 'Repos' };
 const tnd = (m: Millimes | null) => (m === null ? '—' : `${formatAmount(m)} TND`);
 const hours = (m: number) => formatMinutes(m).replace(' h 00', ' h');
 const scheduleText = (s: WorkSchedule) => `${s.start} → ${s.breakStart}, pause, ${s.breakEnd} → ${s.end}`;
@@ -216,9 +216,10 @@ export function EmployeeSheet({ employeeId, month, onMonth, onBack, onChanged }:
               <div className="pay-hero-v num">{sum.balance === null ? '—' : formatAmount(sum.balance)}<small> TND</small></div>
               <dl className="pay-lines">
                 <dt>Salaire {sum.payType === 'mois' ? 'du mois' : `(${hours(sum.minutes.worked)})`}</dt><dd className="num">{tnd(sum.base)}</dd>
-                {sum.additional > 0 && <><dt>+ Heures en plus{sum.minutes.overtime + sum.minutes.leave > 0 ? ` (${hours(sum.minutes.overtime + sum.minutes.leave - sum.minutes.overlap)})` : ''}</dt><dd className="num">{tnd(sum.additional)}</dd></>}
+                {sum.additional > 0 && <><dt>+ Heures supplémentaires et majorées ({hours(sum.lines.reduce((t, l) => t + l.minutes, 0))})</dt><dd className="num">{tnd(sum.additional)}</dd></>}
                 <dt>+ Primes</dt><dd className="num">{tnd(sum.bonuses)}</dd>
                 <dt>− Avances déjà données</dt><dd className="num">{tnd(sum.advances)}</dd>
+                {sum.deduction.amount > 0 && <><dt>− Jours non travaillés ({daysText(sum)})</dt><dd className="num">{tnd(sum.deduction.amount)}</dd></>}
               </dl>
               <p className="pay-note">Avant CNSS et impôts.</p>
             </section>
@@ -326,7 +327,7 @@ export function EmployeeSheet({ employeeId, month, onMonth, onBack, onChanged }:
       {dialog?.kind === 'salary' && sum && <SalaryForm employeeId={employeeId} name={first} month={month} summary={sum} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'unpay' && <UnpayForm payment={dialog.payment} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'cancel' && <CancelForm op={dialog.op} onClose={() => setDialog(null)} onSaved={saved} />}
-      {dialog?.kind === 'day' && plan && <DayForm employeeId={employeeId} name={first} day={dialog.day} schedule={plan.settings.schedule} onClose={() => setDialog(null)} onSaved={saved} />}
+      {dialog?.kind === 'day' && plan && <DayForm employeeId={employeeId} name={first} day={dialog.day} schedule={plan.settings.schedule} coefs={pay?.settings} dayValue={pay?.summary.deduction.dayValue} onClose={() => setDialog(null)} onSaved={saved} />}
       {dialog?.kind === 'settings' && pay && <PaySettingsForm settings={pay.settings} onClose={() => setDialog(null)} onSaved={() => saved('Réglages enregistrés.')} />}
     </div>
   );
@@ -336,6 +337,22 @@ const describe = (x: HrCorrection['before']) => {
   if (!x) return '—';
   if (x.status) return DAY_LABEL[x.status];
   return `${x.clockIn ? time(x.clockIn) : '?'} → ${x.clockOut ? time(x.clockOut) : 'en cours'}`;
+};
+
+/** « 2 jours : 1 absence, 1 sans pointage » */
+function daysText(s: PaySummary) {
+  const d = s.deduction;
+  const n = d.absence + d.unverified + d.sick;
+  const parts = [d.absence && `${d.absence} absence${d.absence > 1 ? 's' : ''}`, d.unverified && `${d.unverified} sans pointage`, d.sick && `${d.sick} maladie`].filter(Boolean);
+  return `${n} jour${n > 1 ? 's' : ''} : ${parts.join(', ')}`;
+}
+
+const LINE_TITLES: Record<PayLine['key'], (weekly: number) => string> = {
+  conge: () => 'Travail pendant un congé',
+  repos: () => 'Travail un jour de repos',
+  hs: (w) => `En plus des ${w} h de la semaine`,
+  chevauchement: () => 'En congé et en plus des heures de la semaine',
+  repos_hs: () => 'Jour de repos et en plus des heures de la semaine',
 };
 
 /** Détail du calcul, replié par défaut : pour qui veut comprendre le montant. */
@@ -349,7 +366,14 @@ function CalcDetails({ s, settings }: { s: PaySummary; settings: PayrollSettings
         <dt>Heures travaillées (pause de midi non comptée)</dt><dd className="num">{hours(m.worked)}</dd>
         <dt>Heures en plus des {settings.weeklyHours} h dans une semaine</dt><dd className="num">{hours(m.overtime)}</dd>
         <dt>Heures travaillées pendant un congé</dt><dd className="num">{hours(m.leave)}</dd>
-        <dt>Jours d’absence (rien n’est retiré pour l’instant)</dt><dd className="num">{s.absenceDays}</dd>
+        <dt>Heures travaillées un jour de repos (payées × {formatCoef(settings.restCoef)})</dt><dd className="num">{hours(m.rest)}</dd>
+        <dt>Jours de congé</dt><dd className="num">{s.leaveDays}</dd>
+        <dt>Jours de maladie{settings.deductSick ? '' : ' (rien n’est retiré, voir Réglages)'}</dt><dd className="num">{s.sickDays}</dd>
+        <dt>Jours d’absence</dt><dd className="num">{s.absenceDays}</dd>
+        {s.deduction.dayValue !== null && <>
+          <dt>Prix d’une journée = salaire ÷ {settings.weeksPerMonth} semaines ÷ {settings.workDays.length} jours</dt><dd className="num">{formatAmount(s.payRate ?? 0)} ÷ {settings.weeksPerMonth} ÷ {settings.workDays.length} = <strong>{tnd(s.deduction.dayValue)}</strong></dd>
+          <dt>Jours non travaillés retirés ({daysText(s)})</dt><dd className="num"><strong>− {tnd(s.deduction.amount)}</strong></dd>
+        </>}
       </dl>
       {s.lines.length > 0 && (
         <table className="table" style={{ marginTop: 12 }}>
@@ -357,7 +381,7 @@ function CalcDetails({ s, settings }: { s: PaySummary; settings: PayrollSettings
           <tbody>
             {s.lines.map((l) => (
               <tr key={l.key}>
-                <td><div className="cell-title">{l.key === 'conge' ? 'Travail pendant un congé' : l.key === 'hs' ? `En plus des ${settings.weeklyHours} h de la semaine` : 'En congé et en plus des heures de la semaine'}</div>
+                <td><div className="cell-title">{LINE_TITLES[l.key](settings.weeklyHours)}</div>
                   <div className="cell-sub">{l.covered ? 'Heure déjà dans le salaire : on ajoute seulement le supplément.' : 'Heure hors salaire : payée en entier.'}</div></td>
                 <td className="right num">{hours(l.minutes)}</td>
                 <td className="right num">{l.coef === null ? 'Prix à fixer' : `× ${formatCoef(l.coef)}`}</td>
@@ -367,7 +391,7 @@ function CalcDetails({ s, settings }: { s: PaySummary; settings: PayrollSettings
           </tbody>
         </table>
       )}
-      <p className="field-hint">Une heure n’est jamais payée deux fois. Si une heure est à la fois en congé et en plus des {settings.weeklyHours} h, seul le prix le plus élevé compte.</p>
+      <p className="field-hint">Une heure n’est jamais payée deux fois. Si une heure est à la fois en congé (ou un jour de repos) et en plus des {settings.weeklyHours} h, seul le prix le plus élevé compte.</p>
     </details>
   );
 }
@@ -387,7 +411,7 @@ function WeekBlock({ week, weeklyHours, onFix }: { week: PlanWeek; weeklyHours: 
         {/* Jours du mois voisin : cachés sauf s'ils ont des heures (elles comptent dans la semaine). */}
         {week.days.filter((d) => d.inPeriod || d.entries.length > 0).map((d) => {
           const p = PRESENCE[d.presence];
-          const plannedLeave = d.planned !== 'travail' && d.planned !== 'repos' && d.presence === 'travaillee';
+          const plannedLeave = d.planned === 'conge' && d.presence === 'travaillee';
           return (
             <div key={d.day} className={`pay-day${d.inPeriod ? '' : ' out'}`}>
               <span className="pay-day-name">{longDay(d.day)}{!d.inPeriod && <small className="muted"> (mois voisin)</small>}</span>
@@ -401,6 +425,7 @@ function WeekBlock({ week, weeklyHours, onFix }: { week: PlanWeek; weeklyHours: 
               <span className="pay-day-state">
                 <span className={`badge ${p.tone}`}>{d.presence === 'a_verifier' && <Icon name="alert" size={12} />}{p.label}</span>
                 {plannedLeave && <small className="text-warning">pendant un congé</small>}
+                {d.planned === 'repos' && d.minutes > 0 && <small className="text-warning">jour de repos travaillé</small>}
                 {d.lateMinutes > 0 && d.presence === 'travaillee' && <small className="muted">retard {d.lateMinutes} min</small>}
                 {d.mark && <small className="muted" title={`${d.mark.reason} · ${d.mark.userName ?? ''}`}>{d.mark.reason}</small>}
               </span>
@@ -413,19 +438,20 @@ function WeekBlock({ week, weeklyHours, onFix }: { week: PlanWeek; weeklyHours: 
   );
 }
 
-type Choice = 'present' | 'absence' | 'conge' | 'repos';
-const CHOICES: [Choice, string, string][] = [['present', 'Présent', 'check'], ['absence', 'Absent', 'x'], ['conge', 'En congé', 'gift'], ['repos', 'Repos', 'clock']];
+type Choice = 'present' | 'absence' | 'conge' | 'maladie' | 'repos';
+const CHOICES: [Choice, string, string][] = [['present', 'Présent', 'check'], ['absence', 'Absent', 'x'], ['conge', 'En congé', 'gift'], ['maladie', 'Malade', 'heart'], ['repos', 'Repos', 'clock']];
 const DAY_REASONS = ['Oubli de pointage', 'Erreur d’heure', 'Absence justifiée', 'Absence non justifiée'];
 
 /** Modifier une journée : il était présent (avec ses heures), absent, en congé ou au repos. */
-function DayForm({ employeeId, name, day, schedule, onClose, onSaved }: {
-  employeeId: number; name: string; day: PlanDay; schedule: WorkSchedule; onClose: () => void; onSaved: (t: string) => void;
+function DayForm({ employeeId, name, day, schedule, coefs, dayValue, onClose, onSaved }: {
+  employeeId: number; name: string; day: PlanDay; schedule: WorkSchedule; coefs?: Pick<PayrollSettings, 'leaveCoef' | 'restCoef' | 'deductSick'>; dayValue?: Millimes | null; onClose: () => void; onSaved: (t: string) => void;
 }) {
+  const deductSick = !!coefs?.deductSick;
   type Row = { id?: number; from: string; to: string; orig?: { clockIn: string; clockOut: string | null } };
   const hhmm = (iso: string) => toField(iso).slice(11, 16);
   const [rows, setRows] = useState<Row[]>(day.entries.map((e) => ({ id: e.id, from: hhmm(e.clockIn), to: e.clockOut ? hhmm(e.clockOut) : '', orig: { clockIn: e.clockIn, clockOut: e.clockOut } })));
   const initial: Choice | null = day.mark ? (day.mark.status === 'travaillee' ? 'present' : day.mark.status)
-    : day.entries.length ? 'present' : day.planned === 'conge' ? 'conge' : day.planned === 'repos' ? 'repos' : null;
+    : day.entries.length ? 'present' : day.planned === 'travail' ? null : day.planned;
   const [choice, setChoice] = useState<Choice | null>(initial);
   const [reason, setReason] = useState('');
   const { busy, alert, setError, run } = useSave();
@@ -449,7 +475,7 @@ function DayForm({ employeeId, name, day, schedule, onClose, onSaved }: {
     return t + Math.max(0, Math.floor((b - a - brk(a, b)) / 60_000));
   }, 0) : 0;
   const save = () => {
-    if (!choice) return setError(`Choisissez : ${name} était présent, absent, en congé ou au repos.`);
+    if (!choice) return setError(`Choisissez : ${name} était présent, absent, en congé, malade ou au repos.`);
     if (choice === 'present' && (!rows.length || rows.some((r) => !r.from))) return setError('Indiquez l’heure d’arrivée.');
     if (!reason.trim()) return setError('Choisissez le motif de la modification.');
     void run(async () => {
@@ -492,13 +518,18 @@ function DayForm({ employeeId, name, day, schedule, onClose, onSaved }: {
             </span>
             <span className="pay-big num">Total : {hours(minutes)}</span>
           </div>
-          <span className="field-hint">La pause de {schedule.breakStart} à {schedule.breakEnd} n’est pas comptée.{day.planned === 'conge' ? ' Ce jour était un congé : ces heures seront payées × 1,5.' : ''}</span>
+          <span className="field-hint">La pause de {schedule.breakStart} à {schedule.breakEnd} n’est pas comptée.{day.planned === 'conge' ? ` Ce jour était un congé : ces heures seront payées × ${formatCoef(coefs?.leaveCoef ?? 1500)}.`
+            : day.planned === 'repos' ? ` Ce jour est un jour de repos : ces heures seront payées × ${formatCoef(coefs?.restCoef ?? 1500)}.` : ''}</span>
         </div>
       )}
       {choice && choice !== 'present' && day.entries.length > 0 && (
         <div className="notice warning"><Icon name="alert" />Les pointages de ce jour seront retirés (ils restent visibles dans l’historique).</div>
       )}
-      {choice === 'absence' && <p className="field-hint" style={{ margin: 0 }}>Pour l’instant, une absence ne retire rien du salaire.</p>}
+      {choice === 'absence' && <p className="field-hint" style={{ margin: 0 }}>Une journée d’absence est retirée du salaire{dayValue ? ` (${formatAmount(dayValue)} TND)` : ''}.</p>}
+      {choice === 'maladie' && <p className="field-hint" style={{ margin: 0 }}>{deductSick ? `Une journée de maladie est retirée du salaire${dayValue ? ` (${formatAmount(dayValue)} TND)` : ''}.` : 'Un jour de maladie ne retire rien du salaire (voir Réglages).'}</p>}
+      {choice === 'present' && day.presence === 'a_verifier' && <p className="field-hint" style={{ margin: 0 }}>Ce jour sans pointage était retiré du salaire : en le marquant présent, la journée est rendue.</p>}
+      {(choice === 'conge' || choice === 'maladie' || choice === 'absence') && day.planned !== 'repos' &&<p className="field-hint" style={{ margin: 0 }}>Ce jour sera aussi inscrit dans l’onglet Congés. Pour plusieurs jours d’affilée, enregistrez plutôt la période là-bas.</p>}
+      {(choice === 'present' || choice === 'repos') && (day.planned === 'absence' || day.planned === 'maladie' || (choice === 'repos' && day.planned === 'conge')) && <p className="field-hint" style={{ margin: 0 }}>Ce jour sera retiré de l’onglet Congés.</p>}
 
       <ReasonPicker options={DAY_REASONS} value={reason} onChange={setReason} label="Pourquoi cette modification ?" />
       {alert}
@@ -573,17 +604,19 @@ function CancelForm({ op, onClose, onSaved }: { op: PayOperation; onClose: () =>
 }
 
 function PaySettingsForm({ settings, onClose, onSaved }: { settings: PayrollSettings; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ schedule: settings.schedule, workDays: settings.workDays, leave: formatCoef(settings.leaveCoef), ot: settings.overtimeCoef === null ? '' : formatCoef(settings.overtimeCoef) });
+  const [f, setF] = useState({ schedule: settings.schedule, workDays: settings.workDays, leave: formatCoef(settings.leaveCoef), rest: formatCoef(settings.restCoef), sick: settings.deductSick, ot: settings.overtimeCoef === null ? '' : formatCoef(settings.overtimeCoef) });
   const { busy, alert, setError, run } = useSave();
   const sch = (k: keyof WorkSchedule, v: string) => setF((x) => ({ ...x, schedule: { ...x.schedule, [k]: v } }));
   const day = scheduleMinutes(f.schedule);
   const save = () => {
     const leaveCoef = parseCoef(f.leave);
     const overtimeCoef = f.ot.trim() ? parseCoef(f.ot) : null;
+    const restCoef = parseCoef(f.rest);
     if (leaveCoef === null || leaveCoef < 1000) return setError('Jour de congé travaillé : écrivez un nombre comme 1,5.');
+    if (restCoef === null || restCoef < 1000) return setError('Jour de repos travaillé : écrivez un nombre comme 1,5.');
     if (f.ot.trim() && (overtimeCoef === null || overtimeCoef < 1000)) return setError('Heures supplémentaires : écrivez un nombre comme 1,25, ou laissez vide.');
     void run(async () => {
-      await call('PUT', '/hr/pay/settings', { schedule: f.schedule, weeksPerMonth: settings.weeksPerMonth, workDays: f.workDays, leaveCoef, overtimeCoef });
+      await call('PUT', '/hr/pay/settings', { schedule: f.schedule, weeksPerMonth: settings.weeksPerMonth, workDays: f.workDays, leaveCoef, restCoef, overtimeCoef, deductSick: f.sick });
       onSaved();
     });
   };
@@ -607,11 +640,17 @@ function PaySettingsForm({ settings, onClose, onSaved }: { settings: PayrollSett
         </div>
         <span className="field-hint">= <strong>{perDay ? perDay * f.workDays.length : '—'} h</strong> par semaine. Au-delà, ce sont des heures supplémentaires.</span>
       </div>
-      <div className="grid-2">
+      <div className="grid-3">
         <label className="field"><span>Jour de congé travaillé : payé ×</span><input className="input num" name="leaveCoef" inputMode="decimal" value={f.leave} onChange={(e) => setF({ ...f, leave: e.target.value })} />
           <span className="field-hint">1,5 = une fois et demie le prix d’une heure.</span></label>
+        <label className="field"><span>Jour de repos travaillé : payé ×</span><input className="input num" name="restCoef" inputMode="decimal" value={f.rest} onChange={(e) => setF({ ...f, rest: e.target.value })} />
+          <span className="field-hint">Jour hors des jours de travail ci-dessus (dimanche…).</span></label>
         <label className="field"><span>Heures supplémentaires : payées ×</span><input className="input num" name="overtimeCoef" inputMode="decimal" value={f.ot} placeholder="Pas encore décidé" onChange={(e) => setF({ ...f, ot: e.target.value })} />
           <span className="field-hint">Laissez vide si ce n’est pas encore décidé : les heures sont comptées, le montant attend.</span></label>
+      </div>
+      <div className="field"><span>Jours non travaillés</span>
+        <span className="field-hint">Une absence ou un jour de travail sans pointage retire une journée du salaire : salaire ÷ {settings.weeksPerMonth} semaines ÷ {f.workDays.length} jours{f.workDays.length ? ` (1 200 TND → ${formatAmount(Math.round(1_200_000 / (settings.weeksPerMonth * f.workDays.length)))} TND)` : ''}. Le congé et le repos ne retirent rien.</span>
+        <label className="check"><input type="checkbox" name="deductSick" checked={f.sick} onChange={(e) => setF({ ...f, sick: e.target.checked })} />Retirer aussi les jours de maladie</label>
       </div>
       <div className="notice info"><Icon name="info" />
         <div><strong>Prix d’une heure = salaire du mois ÷ {settings.weeksPerMonth} ÷ {perDay ?? settings.hoursPerDay}</strong>
@@ -735,9 +774,10 @@ export function MySalaryDialog({ onClose }: { onClose: () => void }) {
             <div className="pay-hero-v num">{s.balance === null ? '—' : formatAmount(s.balance)}<small> TND</small></div>
             <dl className="pay-lines">
               <dt>Salaire {s.payType === 'mois' ? 'du mois' : `(${hours(s.minutes.worked)})`}</dt><dd className="num">{tnd(s.base)}</dd>
-              {s.additional > 0 && <><dt>+ Heures en plus</dt><dd className="num">{tnd(s.additional)}</dd></>}
+              {s.additional > 0 && <><dt>+ Heures supplémentaires et majorées ({hours(s.lines.reduce((t, l) => t + l.minutes, 0))})</dt><dd className="num">{tnd(s.additional)}</dd></>}
               <dt>+ Primes</dt><dd className="num">{tnd(s.bonuses)}</dd>
               <dt>− Avances reçues</dt><dd className="num">{tnd(s.advances)}</dd>
+              {s.deduction.amount > 0 && <><dt>− Jours non travaillés ({daysText(s)})</dt><dd className="num">{tnd(s.deduction.amount)}</dd></>}
             </dl>
             {s.paid
               ? <div className="notice success" style={{ marginTop: 12 }}><Icon name="check" /><div><strong>Payé le {dateOnly(s.paid.paidOn)}</strong>{formatAmount(s.paid.amount)} TND en {SALARY_METHOD_LABELS[s.paid.method].toLowerCase()}.</div></div>

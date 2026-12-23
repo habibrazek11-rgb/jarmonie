@@ -20,6 +20,7 @@ import { CheckoutModal } from './Checkout';
 import { ReceiptModal } from './Receipt';
 import { DiscountModal } from './DiscountModal';
 import { CustomerDialog, rewardText } from '../components/CustomerDialog';
+import { familiesOf } from '../components/Families';
 
 /** « Café 36 g · Lait 300 ml » : quantités retirées des catégories. */
 const uses = (p: Product, qty: number) => p.categories.filter((c) => c.quantity > 0).map((c) => `${c.name} ${formatQty(c.quantity * qty, smallUnit(c.unit))}`).join(' · ');
@@ -28,7 +29,7 @@ export function PosScreen() {
   const s = useSession();
   const toast = useToast();
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<number | null>(null);
+  const [family, setFamily] = useState<string | null>(null);
   // Le panier appartient à la session : il reste intact quand on change d'écran.
   const { cart, setCart, setDiscount, customer } = s;
   const [flashId, setFlashId] = useState<number | null>(null);
@@ -61,17 +62,14 @@ export function PosScreen() {
   const filtered = useMemo(() => {
     const q = normalize(query.trim());
     return sellable.filter((p) => {
-      if (category && !p.categories.some((c) => c.categoryId === category)) return false;
+      if (family && p.family !== family) return false;
       if (!q) return true;
-      return normalize(`${p.name} ${p.variant ?? ''} ${p.sku}`).includes(q) || p.barcode === query.trim();
+      // La famille compte dans la recherche : « miel » trouve tous les produits de la famille Miel.
+      return normalize(`${p.name} ${p.variant ?? ''} ${p.family ?? ''} ${p.sku}`).includes(q) || p.barcode === query.trim();
     });
-  }, [sellable, query, category]);
-
-  const counts = useMemo(() => {
-    const m = new Map<number, number>();
-    for (const p of sellable) for (const c of p.categories) m.set(c.categoryId, (m.get(c.categoryId) ?? 0) + 1);
-    return m;
-  }, [sellable]);
+  }, [sellable, query, family]);
+  const families = useMemo(() => familiesOf(sellable), [sellable]);
+  useEffect(() => { if (family && !families.some((f) => f.name === family)) setFamily(null); }, [families, family]);
 
   // Pagination : 4 produits par ligne, autant de lignes que la hauteur de l'écran le permet (--card-h : hauteur minimale).
   useLayoutEffect(() => {
@@ -95,7 +93,7 @@ export function PosScreen() {
   const pages = Math.max(1, Math.ceil(filtered.length / perPage));
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * perPage, current * perPage);
-  useEffect(() => { setPage(1); }, [query, category]);
+  useEffect(() => { setPage(1); }, [query, family]);
 
   const qtyInCart = (id: number) => cart.find((l) => l.productId === id)?.qty ?? 0;
 
@@ -345,7 +343,7 @@ export function PosScreen() {
                 if (e.key === 'Enter') { e.preventDefault(); onSearchEnter(); }
                 if (e.key === 'Escape') { setQuery(''); }
               }}
-              placeholder="Rechercher un produit, une référence ou scanner un code-barres"
+              placeholder="Rechercher un produit, une famille, une référence ou scanner un code-barres"
               aria-label="Rechercher ou scanner"
               autoFocus
               spellCheck={false}
@@ -360,13 +358,15 @@ export function PosScreen() {
             </button>
             </div>
           </div>
-          <div className="chips" role="group" aria-label="Filtrer par matière première">
-            <button className="chip" aria-pressed={category === null} onClick={() => setCategory(null)}>
+          {/* Familles seulement : un clic affiche les produits de la famille. */}
+          <div className="chips" role="group" aria-label="Filtrer par famille">
+            <button className="chip" aria-pressed={family === null} onClick={() => setFamily(null)}>
               Tous<span className="count">{sellable.length}</span>
             </button>
-            {s.categories.filter((c) => c.active && counts.get(c.id)).map((c) => (
-              <button key={c.id} className="chip" data-cat={c.color} aria-pressed={category === c.id} onClick={() => setCategory(category === c.id ? null : c.id)}>
-                {c.imageUrl ? <img className="cat-thumb" src={c.imageUrl} alt="" /> : <span className="cat-dot" aria-hidden="true" />}{c.name}<span className="count">{counts.get(c.id)}</span>
+            {families.map((f) => (
+              <button key={f.name} className="chip family-chip" aria-pressed={family === f.name} title={`Famille ${f.name}`}
+                onClick={() => setFamily(family === f.name ? null : f.name)}>
+                <Icon name="tag" size={14} />{f.name}<span className="count">{f.count}</span>
               </button>
             ))}
           </div>

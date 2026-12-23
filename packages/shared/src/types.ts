@@ -160,6 +160,8 @@ export interface Product {
   barcode: string | null;
   name: string;
   variant: string | null;
+  /** Famille du produit (« Miel », « Épices »…) : regroupe les produits pour la recherche. null : aucune. */
+  family: string | null;
   /** Catégories du produit, la principale en premier. */
   categories: ProductCategory[];
   /** Catégorie principale. */
@@ -167,6 +169,10 @@ export interface Product {
   categoryName: string | null;
   categoryColor: CategoryColor | null;
   price: Millimes;
+  /** Prix d'achat d'un article, avant remise fournisseur. null : inconnu, ou masqué (compte sans accès au catalogue). */
+  purchasePrice: Millimes | null;
+  /** Remise fournisseur sur un article, en millimes. Prix d'achat net = purchasePrice − purchaseDiscount. */
+  purchaseDiscount: Millimes;
   /** Dans l'unité du produit (en grammes pour g et kg, en millilitres pour ml et L), ou en pièces si unit est null. */
   stock: number;
   unit: string | null;
@@ -282,6 +288,8 @@ export interface StockMovement {
   saleTicket: string | null;
   userName: string | null;
   note: string | null;
+  /** Réapprovisionnement : prix d'achat net d'un article de cette livraison. null : non saisi, ou masqué. */
+  unitCost: Millimes | null;
   createdAt: string;
 }
 

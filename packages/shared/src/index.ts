@@ -5,3 +5,4 @@ export * from './units.js';
 export * from './hr.js';
 export * from './club.js';
 export * from './payroll.js';
+export * from './pricing.js';

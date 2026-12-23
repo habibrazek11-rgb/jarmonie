@@ -332,7 +332,7 @@ try {
   await win.locator('.modal input.input').nth(0).fill('Café crème');
   await win.locator('.modal input.input').nth(1).fill('200 g');
   await win.locator('.modal input.input').nth(2).fill('CAFE-200');
-  await win.fill('input[aria-label="Prix en TND"]', '7,5');
+  await win.fill('input[aria-label="Prix de vente en TND"]', '7,5');
   const pick = (name) => win.locator('.cat-picks .chip', { hasText: name }).click();
   await pick(catName);
   await pick('Lait');
@@ -351,6 +351,66 @@ try {
   await win.locator('.cat-when button', { hasText: 'À chaque vente' }).click();
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
+
+  // Prix d'achat, remise fournisseur et marge : la marge propose le prix de vente. Famille retrouvée en caisse.
+  await win.locator('button', { hasText: 'Nouveau produit' }).click();
+  await win.locator('.modal input.input').nth(0).fill('Miel de thym');
+  await win.locator('.modal input.input').nth(1).fill('250 g');
+  await win.locator('.modal input.input').nth(2).fill('MIEL-250');
+  await win.fill('.modal input[list=product-families]', 'Miel');
+  await win.fill('input[aria-label="Prix d’achat en TND"]', '10');
+  await win.fill('input[aria-label="Remise fournisseur en pour cent"]', '15');
+  await win.fill('input[aria-label="Marge en pour cent"]', '30');
+  const proposed = await win.locator('input[aria-label="Prix de vente en TND"]').inputValue();
+  const priceSummary = (await win.locator('.pricing-summary').innerText()).replace(/\s+/g, ' ');
+  check('Prix d’achat 10 − 15 % = 8,500 net ; marge 30 % → prix de vente 11,100 (arrondi au-dessus)', proposed === '11,100' && priceSummary.includes('8,500') && priceSummary.includes('2,600'), `${proposed} · ${priceSummary}`);
+  await win.fill('input[aria-label="Prix de vente en TND"]', '12');
+  check('Prix de vente saisi : la marge se recalcule (12 / 8,5 → 41,18 %)', (await win.locator('input[aria-label="Marge en pour cent"]').inputValue()) === '41,18');
+  await win.fill('input[aria-label="Marge en pour cent"]', '30');
+  await win.fill('input[aria-label="Stock initial"]', '5');
+  await win.locator('.pricing').scrollIntoViewIfNeeded();
+  await win.waitForTimeout(250);
+  await win.screenshot({ path: join(shots, '41-produit-prix-achat.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  const miel = (await api('/products?q=MIEL-250')).products[0];
+  check('Produit enregistré : prix d’achat 10, remise 1,500, prix 11,100, famille Miel', miel.purchasePrice === 10000 && miel.purchaseDiscount === 1500 && miel.price === 11100 && miel.family === 'Miel');
+  await win.fill('input[aria-label="Filtrer les produits"]', 'miel');
+  check('Carte produit : marge affichée sous le prix', (await win.locator('.admin-card', { hasText: 'Miel de thym' }).innerText()).includes('marge 30,59 %'));
+  await win.screenshot({ path: join(shots, '43-produits-famille.png') });
+  await win.fill('input[aria-label="Filtrer les produits"]', '');
+
+  await nav('Vente');
+  await win.fill('.catalog .search input', 'miel');
+  await win.waitForTimeout(300);
+  check('Caisse : chercher « miel » trouve les produits de la famille Miel', await win.locator('.product', { hasText: 'Miel de thym' }).isVisible());
+  await win.fill('.catalog .search input', '');
+  await win.locator('.chip.family-chip', { hasText: 'Miel' }).click();
+  check('Caisse : la famille Miel a son filtre', (await win.locator('.product').count()) === 1);
+  check('Caisse : seulement les familles en boutons, plus les matières premières', (await win.locator('.catalog .chips .chip').count()) === 2);
+  await win.locator('.chip', { hasText: 'Tous' }).click();
+
+  // Réapprovisionnement à un nouveau prix d'achat : la marge est gardée et propose le nouveau prix de vente.
+  await nav('Stocks');
+  await win.locator('select[aria-label="Famille"]').selectOption('Miel');
+  check('Stocks : la liste déroulante des familles affiche les produits de la famille', (await win.locator('.table tbody tr').count()) === 1
+    && (await win.locator('.table tbody tr').first().innerText()).includes('Miel de thym'));
+  await win.locator('select[aria-label="Famille"]').selectOption('');
+  await win.fill('input[aria-label="Filtrer"]', 'MIEL-250');
+  await win.locator('.table tbody tr', { hasText: 'Miel de thym' }).locator('button', { hasText: 'Mouvement' }).click();
+  await win.locator('.modal .qty-wrap input').fill('6');
+  await win.fill('.modal input[aria-label="Prix d’achat en TND"]', '12');
+  const repriced = await win.locator('.modal input[aria-label="Prix de vente en TND"]').inputValue();
+  check('Livraison à 12 − 15 % = 10,200 : même marge, prix de vente proposé 13,400', repriced === '13,400', repriced);
+  await win.waitForTimeout(200);
+  await win.screenshot({ path: join(shots, '42-reappro-prix-achat.png') });
+  await win.locator('.modal-foot .btn-primary').click();
+  await win.waitForSelector('.modal', { state: 'detached' });
+  const restocked = (await api('/products?q=MIEL-250')).products[0];
+  const lastMove = (await api(`/stock/movements?limit=1&productId=${restocked.id}`)).movements[0];
+  check('Réapprovisionnement : stock 11, prix d’achat 12, prix 13,400, coût 10,200 dans l’historique', restocked.stock === 11 && restocked.purchasePrice === 12000 && restocked.price === 13400 && lastMove.unitCost === 10200,
+    `${restocked.stock} · ${restocked.price} · ${lastMove.unitCost}`);
+  await win.fill('input[aria-label="Filtrer"]', '');
 
   await nav('Vente');
   await win.fill('.catalog .search input', 'CAFE-200');
@@ -395,7 +455,7 @@ try {
   await win.locator('button', { hasText: 'Nouveau produit' }).click();
   await win.locator('.modal input.input').nth(0).fill('Café à la rose');
   await win.locator('.modal input.input').nth(2).fill('CAFE-ROSE');
-  await win.fill('input[aria-label="Prix en TND"]', '6');
+  await win.fill('input[aria-label="Prix de vente en TND"]', '6');
   for (const name of ['Lait', 'Eaux florales', 'Chocolat']) await pick(name);
   check('Matière première sans unité : unité et consommation affichées dès le choix', (await win.locator('select[aria-label="Unité de Eaux florales"]').count()) === 1 && (await win.locator('input[aria-label="Consommé de Eaux florales"]').count()) === 1);
   await win.locator('select[aria-label="Unité de Eaux florales"]').selectOption('ml');
@@ -587,7 +647,9 @@ try {
   const wed = await win.locator('.pay-day', { hasText: 'mercredi 11 novembre' }).innerText();
   check('Congé travaillé : « Présent » et « pendant un congé »', /Présent/.test(wed) && /pendant un congé/.test(wed), wed.replace(/\s+/g, ' '));
   ps = await paySum();
-  check('Absence enregistrée : comptée, rien de retiré pour l’instant', ps.absenceDays === 1 && ps.pending.some((p) => p.includes('rien n’est retiré')) && ps.balance === 1_200_000 + 150_000 + 100_000 - 200_000);
+  check('Absence enregistrée : une journée retirée (1 200 ÷ 4 ÷ 6 = 50,000)', ps.absenceDays === 1 && ps.deduction.amount === 50_000 && ps.pending.some((p) => p.includes('− 50,000 TND')) && ps.balance === 1_200_000 + 150_000 + 100_000 - 200_000 - 50_000, `${ps.balance}`);
+  const lv = (await api('/hr/leaves')).leaves.filter((l) => l.employeeId === sami.id);
+  check('Absent dans la fiche de paie : aussi inscrit dans l’onglet Congés', lv.some((l) => l.kind === 'absence' && l.fromDay === nov(24) && l.toDay === nov(24)), JSON.stringify(lv));
   await win.screenshot({ path: join(shots, '74-planning.png') });
 
   await win.locator('.pay-op', { hasText: 'Avance' }).locator('button', { hasText: 'Modifier' }).click();
@@ -610,13 +672,13 @@ try {
   await win.locator('.modal-foot .btn-primary').click();
   await win.waitForSelector('.modal', { state: 'detached' });
   ps = await paySum();
-  check('Heures supplémentaires × 1,25 : 2 h × 37,500 × 1,25 = 93,750 ajoutés', ps.lines.find((l) => l.key === 'hs')?.amount === 93_750 && ps.balance === 1_200_000 + 150_000 + 93_750 + 100_000 - 150_000, `${ps.balance}`);
+  check('Heures supplémentaires × 1,25 : 2 h × 37,500 × 1,25 = 93,750 ajoutés', ps.lines.find((l) => l.key === 'hs')?.amount === 93_750 && ps.balance === 1_200_000 + 150_000 + 93_750 + 100_000 - 150_000 - 50_000, `${ps.balance}`);
   await win.locator('.page-body').evaluate((el) => el.scrollTo(0, 0));
   await win.waitForTimeout(300);
   await win.screenshot({ path: join(shots, '77-paie-recapitulatif-complet.png') });
   // Salaire payé : on le marque, il apparaît partout comme payé.
   await win.locator('.pay-top button', { hasText: 'Marquer le salaire comme payé' }).click();
-  check('Payer : montant calculé proposé', (await win.inputValue('.modal input[aria-label="Montant payé en TND"]')).replace(/\s/g, '') === '1393,750');
+  check('Payer : montant calculé proposé', (await win.inputValue('.modal input[aria-label="Montant payé en TND"]')).replace(/\s/g, '') === '1343,750');
   await win.locator('.modal .pay-method', { hasText: 'Espèces' }).click();
   await win.waitForTimeout(200);
   await win.screenshot({ path: join(shots, '79-salaire-paye.png') });
@@ -624,7 +686,7 @@ try {
   await win.waitForSelector('.modal', { state: 'detached' });
   await win.waitForSelector('.pay-paid-card');
   ps = await paySum();
-  check('Salaire de novembre marqué payé (1 393,750 TND, espèces)', ps.paid?.amount === 1_393_750 && ps.paid?.method === 'especes' && (await win.locator('.pay-paid-card').innerText()).includes('payé'));
+  check('Salaire de novembre marqué payé (1 343,750 TND, espèces)', ps.paid?.amount === 1_343_750 && ps.paid?.method === 'especes' && (await win.locator('.pay-paid-card').innerText()).includes('payé'));
   await win.locator('.pay-top button', { hasText: 'Ajouter une prime' }).click();
   check('Prime sur un mois déjà payé : avertissement', (await win.locator('.modal .notice.warning').innerText()).includes('déjà payé'));
   await win.locator('.modal-foot .btn', { hasText: 'Annuler' }).click();

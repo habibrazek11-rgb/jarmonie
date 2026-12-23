@@ -1,5 +1,5 @@
 import {
-  can, categoryLevel, CHANNEL_LABELS, formatAmount, formatMinutes, GRANTS, itemsIn, LEAVE_KINDS, LEAVE_LABELS, qtyInput, pointsOf, ROLE_LABELS, stockLevel,
+  can, categoryLevel, CHANNEL_LABELS, formatAmount, formatMinutes, formatPercent, productMargin, GRANTS, itemsIn, LEAVE_KINDS, LEAVE_LABELS, qtyInput, pointsOf, ROLE_LABELS, stockLevel,
   type AuthSession, type CashReport, type CashSession, type Category, type ClubCustomer, type Employee, type Leave, type MonthRow, type Product, type RevenueReport,
   type StockMovement, type TimeEntry, type UserSummary,
   CORRECTION_LABELS, DAY_STATUS_LABELS, formatCoef, PAY_KIND_LABELS, PLANNED_LABELS, PRESENCE_LABELS,
@@ -32,8 +32,10 @@ export function productsReport(list: Product[], filterLabel: string | null, q: s
     title: 'Produits', file: 'produits', subtitle: filters(filterLabel, q), landscape: true, facts: [['Produits', String(list.length)]],
     sections: [{
       title: 'Liste des produits',
-      columns: [text('Référence'), code('Code-barres'), text('Produit'), text('Variante'), text('Matières premières'), amount('Prix TND', false), number('Stock'), text('Unité'), number('Seuil d’alerte'), text('Statut')],
-      rows: list.map((p) => [p.sku, p.barcode, p.name, p.variant, p.categories.map((c) => c.name).join(', '), p.price > 0 ? p.price : null,
+      columns: [text('Référence'), code('Code-barres'), text('Produit'), text('Variante'), text('Famille'), text('Matières premières'), amount('Prix d’achat net TND', false), amount('Prix TND', false), text('Marge'),
+        number('Stock'), text('Unité'), number('Seuil d’alerte'), text('Statut')],
+      rows: list.map((p) => [p.sku, p.barcode, p.name, p.variant, p.family, p.categories.map((c) => c.name).join(', '), productMargin(p)?.net ?? null, p.price > 0 ? p.price : null,
+        ((m) => (m === null || m === undefined ? null : `${formatPercent(m)} %`))(productMargin(p)?.margin),
         p.trackStock ? qtyInput(p.stock, p.unit) : null, p.trackStock ? unit(p.unit) : 'non suivi', p.trackStock ? qtyInput(p.lowStockThreshold, p.unit) : null, p.active ? 'Actif' : 'Inactif']),
     }],
   };
@@ -77,8 +79,8 @@ export async function stockReport(o: { products: Product[] | null; categories: C
     sections: [stock, {
       title: o.only ? `Mouvements de « ${o.only} »` : 'Mouvements de stock',
       note: movements.length === MOVES_MAX ? `Les ${MOVES_MAX} mouvements les plus récents.` : undefined,
-      columns: [text('Date'), text('Produit ou matière première'), text('Mouvement'), number('Quantité'), text('Unité'), text('Ticket'), text('Utilisateur'), text('Note')],
-      rows: movements.map((m) => [at(m.createdAt), m.productName, moveLabel(m), qtyInput(m.delta, m.unit), unit(m.unit), m.saleTicket, m.userName, m.note]),
+      columns: [text('Date'), text('Produit ou matière première'), text('Mouvement'), number('Quantité'), text('Unité'), amount('Prix d’achat net TND', false), text('Ticket'), text('Utilisateur'), text('Note')],
+      rows: movements.map((m) => [at(m.createdAt), m.productName, moveLabel(m), qtyInput(m.delta, m.unit), unit(m.unit), m.unitCost, m.saleTicket, m.userName, m.note]),
     }],
   };
 }
@@ -192,7 +194,7 @@ export function staffDoc(o: { monthLabel: string; employees: Employee[]; rows: M
 
 const coefText = (c: number | null) => (c === null ? 'À configurer' : `× ${formatCoef(c)}`);
 const fileMonth = (label: string) => label.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').replace(/ /g, '-');
-const payRules = (s: PayrollSettings) => `Taux horaire normal = (salaire mensuel de base / ${s.weeksPerMonth}) / ${s.hoursPerDay}. Congé travaillé ${coefText(s.leaveCoef)}, au-delà de ${s.weeklyHours} h par semaine ${coefText(s.overtimeCoef)}. Solde estimé = salaire de base + majorations + primes − avances, avant CNSS et impôts.`;
+const payRules = (s: PayrollSettings) => `Taux horaire normal = (salaire mensuel de base / ${s.weeksPerMonth}) / ${s.hoursPerDay}. Congé travaillé ${coefText(s.leaveCoef)}, jour de repos travaillé ${coefText(s.restCoef)}, au-delà de ${s.weeklyHours} h par semaine ${coefText(s.overtimeCoef)}. Journée non travaillée (absence, jour sans pointage${s.deductSick ? ', maladie' : ''}) = salaire / ${s.weeksPerMonth} / ${s.workDays.length}. Solde estimé = salaire de base + majorations + primes − avances − jours non travaillés, avant CNSS et impôts.`;
 
 /** Paie du mois : un récapitulatif par employé (administrateur). */
 export function payrollDoc(o: { monthLabel: string; settings: PayrollSettings; summaries: PaySummary[] }): ReportDoc {
@@ -223,6 +225,9 @@ export function paySheetDoc(o: { monthLabel: string; summary: PaySummary; settin
           ['Couvertes par le salaire de base', formatMinutes(s.minutes.covered), null],
           ['Hors planning', formatMinutes(s.minutes.outside), null],
           ['Travaillées pendant un congé', formatMinutes(s.minutes.leave), null],
+          ['Travaillées un jour de repos', formatMinutes(s.minutes.rest), null],
+          ['Jours de congé / maladie / absence', `${s.leaveDays} / ${s.sickDays} / ${s.absenceDays}`, null],
+          ['Jours non travaillés retirés', `${s.deduction.absence + s.deduction.unverified + s.deduction.sick} × ${s.deduction.dayValue === null ? '—' : formatAmount(s.deduction.dayValue)}`, s.deduction.amount ? -s.deduction.amount : null],
           ['Heures supplémentaires', formatMinutes(s.minutes.overtime), null],
           ...s.lines.map((l): ReportCell[] => [l.label, `${formatMinutes(l.minutes)} ${coefText(l.coef)}${l.provisional ? ' (provisoire)' : ''}`, l.amount]),
           ['Primes', null, s.bonuses],

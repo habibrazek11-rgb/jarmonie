@@ -1,4 +1,4 @@
-import type { Millimes } from './money.js';
+import { formatAmount as money, type Millimes } from './money.js';
 import { formatMinutes as formatHours, type LeaveKind } from './hr.js';
 
 /**
@@ -7,9 +7,9 @@ import { formatMinutes as formatHours, type LeaveKind } from './hr.js';
  */
 
 /** Qualification de la journée réelle, saisie par l'administrateur. */
-export const DAY_STATUSES = ['travaillee', 'absence', 'conge', 'repos'] as const;
+export const DAY_STATUSES = ['travaillee', 'absence', 'conge', 'maladie', 'repos'] as const;
 export type DayStatus = (typeof DAY_STATUSES)[number];
-export const DAY_STATUS_LABELS: Record<DayStatus, string> = { travaillee: 'Travaillée', absence: 'Absence', conge: 'Congé', repos: 'Repos' };
+export const DAY_STATUS_LABELS: Record<DayStatus, string> = { travaillee: 'Travaillée', absence: 'Absence', conge: 'Congé', maladie: 'Maladie', repos: 'Repos' };
 
 /** Planning prévu : jour de travail habituel, repos, ou congé enregistré dans l'onglet Congés. */
 export type PlannedStatus = 'travail' | 'repos' | LeaveKind;
@@ -17,7 +17,7 @@ export const PLANNED_LABELS: Record<PlannedStatus, string> = { travail: 'Travail
 
 /** Présence réelle affichée : qualification de l'administrateur, sinon déduite du pointage. */
 export type PresenceStatus = DayStatus | 'maladie' | 'a_verifier' | 'a_venir';
-export const PRESENCE_LABELS: Record<PresenceStatus, string> = { ...DAY_STATUS_LABELS, maladie: 'Maladie', a_verifier: 'Sans pointage', a_venir: 'À venir' };
+export const PRESENCE_LABELS: Record<PresenceStatus, string> = { ...DAY_STATUS_LABELS, a_verifier: 'Sans pointage', a_venir: 'À venir' };
 
 export const PAY_KINDS = ['prime', 'avance'] as const;
 export type PayKind = (typeof PAY_KINDS)[number];
@@ -68,11 +68,15 @@ export interface PayrollSettings {
   weeklyHours: number;
   /** Coefficients en millièmes : 1500 = × 1,5. */
   leaveCoef: number;
+  /** Heures travaillées un jour de repos (jour hors planning habituel, dimanche…). */
+  restCoef: number;
   /** null : pas encore fixé, le montant des heures supplémentaires reste à configurer. */
   overtimeCoef: number | null;
+  /** Les jours de maladie sont aussi retirés du salaire (les absences et jours sans pointage le sont toujours). */
+  deductSick: boolean;
 }
 
-export const DEFAULT_PAYROLL: PayrollSettings = { schedule: DEFAULT_SCHEDULE, weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 1500, overtimeCoef: null };
+export const DEFAULT_PAYROLL: PayrollSettings = { schedule: DEFAULT_SCHEDULE, weeksPerMonth: 4, hoursPerDay: 8, workDays: [1, 2, 3, 4, 5, 6], weeklyHours: 48, leaveCoef: 1500, restCoef: 1500, overtimeCoef: null, deductSick: false };
 
 /** 1500 → "1,5" */
 export function formatCoef(c: number): string {
@@ -191,10 +195,11 @@ export function buildPlan(o: {
       const open = entries.some((e) => !e.clockOut && !e.forgotten);
       const toFix = entries.filter((e) => !e.clockOut && e.forgotten).length;
       const mark = o.marks.find((m) => m.day === day) ?? null;
-      const presence: PresenceStatus = mark ? mark.status
-        : minutes > 0 ? 'travaillee'
+      // Un pointage (terminé, en cours ou à corriger) prouve la présence, quelle que soit la qualification enregistrée.
+      const presence: PresenceStatus = minutes > 0 || open || toFix ? 'travaillee'
+        : mark ? mark.status
           : day >= o.today ? 'a_venir'
-            : planned === 'travail' ? (toFix || open ? 'travaillee' : 'a_verifier')
+            : planned === 'travail' ? 'a_verifier'
               : planned === 'maladie' ? 'maladie' : planned === 'absence' ? 'absence' : planned;
       const firstIn = entries[0] ? hmToMinutes(new Date(Date.parse(entries[0].clockIn) + 3600_000).toISOString().slice(11, 16)) : null;
       const lateMinutes = planned === 'travail' && firstIn !== null ? Math.max(0, firstIn - hmToMinutes(s.schedule.start)) : 0;
@@ -277,7 +282,7 @@ export const CORRECTION_LABELS: Record<HrCorrection['action'], string> = {
   journee_qualifiee: 'État du jour changé', qualification_retiree: 'État du jour retiré',
 };
 
-export type PayLineKey = 'conge' | 'hs' | 'chevauchement';
+export type PayLineKey = 'conge' | 'repos' | 'hs' | 'chevauchement' | 'repos_hs';
 
 export interface PayLine {
   key: PayLineKey;
@@ -314,6 +319,10 @@ export interface PaySummary {
     overtime: number;
     /** À la fois pendant un congé et au-delà du seuil. */
     overlap: number;
+    /** Travaillées un jour de repos (chevauchement compris). */
+    rest: number;
+    /** À la fois un jour de repos et au-delà du seuil. */
+    restOverlap: number;
     /** Déjà payées par le salaire de base. */
     covered: number;
     /** Travaillées hors du planning normal. */
@@ -324,6 +333,16 @@ export interface PaySummary {
   additional: Millimes;
   bonuses: Millimes;
   advances: Millimes;
+  /** Jours de travail prévus non travaillés, retirés du salaire (au mois seulement). */
+  deduction: {
+    /** Valeur d'une journée = salaire ÷ semaines par mois ÷ jours de travail par semaine. null : à l'heure ou salaire inconnu. */
+    dayValue: Millimes | null;
+    absence: number;
+    /** Jours sans pointage ni qualification, retirés automatiquement. */
+    unverified: number;
+    sick: number;
+    amount: Millimes;
+  };
   /** null : salaire de base inconnu. */
   balance: Millimes | null;
   /** Calculs en attente ou à vérifier avant validation. */
@@ -331,6 +350,8 @@ export interface PaySummary {
   /** Salaire du mois déjà payé (paiement en vigueur) ; null : pas encore payé. Ajouté par le serveur. */
   paid?: SalaryPayment | null;
   absenceDays: number;
+  sickDays: number;
+  leaveDays: number;
   unverifiedDays: number;
   toFix: number;
 }
@@ -348,17 +369,21 @@ export function summarizePay(o: {
   settings: PayrollSettings; period: string;
   employee: { id: number; name: string; position: string | null; payType: 'heure' | 'mois'; payRate: Millimes | null };
   weeks: PlanWeek[]; operations: PayOperation[];
+  /** Premier jour d'emploi (embauche, sinon création de la fiche) : un jour sans pointage avant n'est pas retiré. */
+  startDay?: string | null;
 }): PaySummary {
   const { settings: s, employee: e } = o;
   const days = o.weeks.flatMap((w) => w.days).filter((d) => d.inPeriod);
-  let worked = 0, leave = 0, overtime = 0, overlap = 0;
+  let worked = 0, leave = 0, overtime = 0, overlap = 0, rest = 0, restOverlap = 0;
   for (const d of days) {
     worked += d.minutes;
     overtime += d.overtimeMinutes;
     if (d.planned === 'conge') { leave += d.minutes; overlap += d.overtimeMinutes; }
+    if (d.planned === 'repos') { rest += d.minutes; restOverlap += d.overtimeMinutes; }
   }
   const leaveOnly = leave - overlap;
-  const otOnly = overtime - overlap;
+  const restOnly = rest - restOverlap;
+  const otOnly = overtime - overlap - restOverlap;
   const monthly = e.payType === 'mois';
   const rate = e.payRate;
   // Taux horaire = numérateur / dénominateur, en millimes par heure.
@@ -379,6 +404,13 @@ export function summarizePay(o: {
       key: 'conge', label: 'Travail pendant un congé prévu', minutes: leaveOnly, coef: s.leaveCoef, covered: true,
       amount: value(leaveOnly, s.leaveCoef, true), provisional: false,
       detail: `${formatHours(leaveOnly)} ${coefText(s.leaveCoef)} : heures déjà couvertes par le salaire de base, seule la majoration (${coefText(s.leaveCoef)} − 1) est ajoutée`,
+    });
+  }
+  if (restOnly > 0) {
+    lines.push({
+      key: 'repos', label: 'Travail un jour de repos', minutes: restOnly, coef: s.restCoef, covered: true,
+      amount: value(restOnly, s.restCoef, true), provisional: false,
+      detail: `${formatHours(restOnly)} ${coefText(s.restCoef)} : heures comprises dans les ${s.weeklyHours} h de la semaine, seule la majoration (${coefText(s.restCoef)} − 1) est ajoutée`,
     });
   }
   if (otOnly > 0) {
@@ -403,6 +435,18 @@ export function summarizePay(o: {
     });
     if (provisional) pending.push(`${formatHours(overlap)} travaillées en congé et en plus des ${s.weeklyHours} h : comptées ${coefText(c)} en attendant le prix des heures supplémentaires.`);
   }
+  if (restOverlap > 0) {
+    const c = s.overtimeCoef === null ? s.restCoef : Math.max(s.restCoef, s.overtimeCoef);
+    const provisional = s.overtimeCoef === null;
+    lines.push({
+      key: 'repos_hs', label: 'Jour de repos travaillé au-delà du seuil hebdomadaire', minutes: restOverlap, coef: c, covered: otCovered,
+      amount: value(restOverlap, c, otCovered), provisional,
+      detail: provisional
+        ? `${formatHours(restOverlap)} ${coefText(c)} provisoirement (coefficient jour de repos) : coefficient des heures supplémentaires manquant, à confirmer`
+        : `${formatHours(restOverlap)} ${coefText(c)} : une seule majoration, la plus élevée des deux`,
+    });
+    if (provisional) pending.push(`${formatHours(restOverlap)} travaillées un jour de repos et en plus des ${s.weeklyHours} h : comptées ${coefText(c)} en attendant le prix des heures supplémentaires.`);
+  }
 
   const base = rate === null ? null : monthly ? rate : round(BigInt(rate) * BigInt(worked), 60n);
   const additional = lines.reduce((t, l) => t + (l.amount ?? 0), 0);
@@ -411,12 +455,31 @@ export function summarizePay(o: {
   const advances = live.filter((x) => x.kind === 'avance').reduce((t, x) => t + x.amount, 0);
 
   const absenceDays = days.filter((d) => d.presence === 'absence').length;
+  const sickDays = days.filter((d) => d.presence === 'maladie').length;
+  const leaveDays = days.filter((d) => d.presence === 'conge').length;
   const unverifiedDays = days.filter((d) => d.presence === 'a_verifier').length;
+
+  // Jours de travail non travaillés : une journée = salaire ÷ semaines ÷ jours de travail. Congé et repos ne retirent rien.
+  const perMonth = BigInt(s.weeksPerMonth * s.workDays.length);
+  const dayValue = monthly && rateNum !== null ? round(rateNum, perMonth) : null;
+  const started = (d: PlanDay) => !o.startDay || d.day >= o.startDay;
+  /** Jour où il devait travailler : ni repos ni congé payé prévu. */
+  const due = (d: PlanDay) => d.planned !== 'repos' && d.planned !== 'conge';
+  const cut = {
+    absence: days.filter((d) => d.presence === 'absence' && due(d)).length,
+    unverified: days.filter((d) => d.presence === 'a_verifier' && started(d)).length,
+    sick: s.deductSick ? days.filter((d) => d.presence === 'maladie' && due(d)).length : 0,
+  };
+  const cutDays = cut.absence + cut.unverified + cut.sick;
+  const cutAmount = monthly && rateNum !== null ? Math.min(Number(rateNum), round(rateNum * BigInt(cutDays), perMonth)) : 0;
   const toFix = days.reduce((t, d) => t + d.toFix, 0);
   const emptyWorked = days.filter((d) => d.mark?.status === 'travaillee' && d.minutes === 0).length;
   if (rate === null) pending.unshift(monthly ? 'Salaire pas encore saisi : ajoutez-le dans l’onglet Équipe.' : 'Prix de l’heure pas encore saisi : ajoutez-le dans l’onglet Équipe.');
-  if (absenceDays) pending.push(`${plural(absenceDays, 'jour')} d’absence : rien n’est retiré du salaire pour l’instant.`);
-  if (unverifiedDays) pending.push(`${plural(unverifiedDays, 'jour')} sans pointage : touchez « Modifier » et dites s’il était présent, absent ou en congé.`);
+  const minus = (n: number) => (dayValue === null ? '' : ` : − ${money(dayValue * n)} TND`);
+  if (sickDays) pending.push(cut.sick ? `${plural(cut.sick, 'jour')} de maladie retiré${cut.sick > 1 ? 's' : ''} du salaire${minus(cut.sick)}.` : `${plural(sickDays, 'jour')} de maladie : rien n’est retiré du salaire (voir Réglages).`);
+  if (cut.absence) pending.push(monthly ? `${plural(cut.absence, 'jour')} d’absence retiré${cut.absence > 1 ? 's' : ''} du salaire${minus(cut.absence)}.` : `${plural(cut.absence, 'jour')} d’absence.`);
+  if (cut.unverified) pending.push(`${plural(cut.unverified, 'jour')} sans pointage retiré${cut.unverified > 1 ? 's' : ''} du salaire${minus(cut.unverified)}. S’il était là, touchez « Modifier » → Présent.`);
+  else if (unverifiedDays) pending.push(`${plural(unverifiedDays, 'jour')} sans pointage : touchez « Modifier » et dites s’il était présent, absent ou en congé.`);
   if (toFix) pending.push(`${plural(toFix, 'départ non pointé', 'départs non pointés')} : indiquez l’heure de départ, sinon ces heures ne comptent pas.`);
   if (emptyWorked) pending.push(`${plural(emptyWorked, 'jour')} « présent » sans heures : indiquez l’arrivée et le départ.`);
   if (days.some((d) => d.open)) pending.push('Pointage en cours : ses heures seront comptées au départ.');
@@ -426,13 +489,14 @@ export function summarizePay(o: {
     employeeId: e.id, name: e.name, position: e.position, period: o.period, payType: e.payType, payRate: rate, base,
     hourlyRate: hourly && round(hourly.num, hourly.den), hourlyRateRounded: !!hourly && hourly.num % hourly.den !== 0n,
     minutes: {
-      worked, leave, overtime, overlap,
+      worked, leave, overtime, overlap, rest, restOverlap,
       covered: monthly ? worked - overtime : worked,
       outside: monthly ? overtime : 0,
       planned: days.reduce((t, d) => t + d.plannedMinutes, 0),
     },
     lines, additional, bonuses, advances,
-    balance: base === null ? null : base + additional + bonuses - advances,
-    pending, absenceDays, unverifiedDays, toFix,
+    deduction: { dayValue, ...cut, amount: cutAmount },
+    balance: base === null ? null : base + additional + bonuses - advances - cutAmount,
+    pending, absenceDays, sickDays, leaveDays, unverifiedDays, toFix,
   };
 }
